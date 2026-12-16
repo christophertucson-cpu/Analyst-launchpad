@@ -2,6 +2,7 @@ import os
 import re
 import hashlib
 import datetime
+import xml.etree.ElementTree as ET
 import requests
 from supabase import create_client, Client
 
@@ -216,7 +217,6 @@ def fetch_adzuna() -> list[dict]:
 
 
 def fetch_himalayas() -> list[dict]:
-    """Filtered remote search from Himalayas (Entry-level, US + Worldwide)."""
     jobs = []
     for query in ["data analyst", "reporting analyst", "business intelligence"]:
         try:
@@ -256,7 +256,6 @@ def fetch_himalayas() -> list[dict]:
 
 
 def fetch_themuse() -> list[dict]:
-    """Zero-auth Entry-Level Data & Analytics jobs from The Muse."""
     jobs = []
     for page in [1, 2]:
         try:
@@ -292,6 +291,110 @@ def fetch_themuse() -> list[dict]:
                     )
         except Exception as e:
             print(f"[TheMuse:p{page}] Error: {e}")
+    return jobs
+
+
+def fetch_arbeitnow() -> list[dict]:
+    """Zero-auth job board API with remote filter."""
+    jobs = []
+    for page in [1, 2]:
+        try:
+            resp = requests.get(
+                f"https://www.arbeitnow.com/api/job-board-api?page={page}",
+                headers={"User-Agent": "JobTrackerBot/1.0"},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("data", []):
+                if not item.get("remote"):
+                    continue
+                title = item.get("title", "")
+                desc = item.get("description", "")
+                loc = item.get("location") or "Remote"
+                if matches_criteria(title, desc, None, loc):
+                    jobs.append(
+                        normalize_job(
+                            title=title,
+                            company=item.get("company_name", ""),
+                            location="Remote",
+                            url=item.get("url", ""),
+                            description=desc,
+                            source="Arbeitnow",
+                        )
+                    )
+        except Exception as e:
+            print(f"[Arbeitnow:p{page}] Error: {e}")
+    return jobs
+
+
+def fetch_workingnomads() -> list[dict]:
+    """Zero-auth curated remote jobs feed from Working Nomads."""
+    jobs = []
+    try:
+        resp = requests.get(
+            "https://www.workingnomads.com/api/exposed_jobs/",
+            headers={"User-Agent": "JobTrackerBot/1.0"},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        for item in resp.json():
+            title = item.get("title", "")
+            desc = item.get("description", "")
+            loc = item.get("location") or "Remote"
+            if matches_criteria(title, desc, None, loc):
+                jobs.append(
+                    normalize_job(
+                        title=title,
+                        company=item.get("company_name", ""),
+                        location=loc,
+                        url=item.get("url", ""),
+                        description=desc,
+                        source="WorkingNomads",
+                        posted_at=item.get("pub_date"),
+                    )
+                )
+    except Exception as e:
+        print(f"[WorkingNomads] Error: {e}")
+    return jobs
+
+
+def fetch_weworkremotely() -> list[dict]:
+    """Zero-auth RSS feeds from We Work Remotely."""
+    feeds = [
+        "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "https://weworkremotely.com/categories/all-other-remote-jobs.rss",
+    ]
+    jobs = []
+    for feed_url in feeds:
+        try:
+            resp = requests.get(
+                feed_url,
+                headers={"User-Agent": "JobTrackerBot/1.0"},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            root = ET.fromstring(resp.content)
+            for item in root.findall("./channel/item"):
+                raw_title = item.findtext("title") or ""
+                if ":" in raw_title:
+                    company, title = [part.strip() for part in raw_title.split(":", 1)]
+                else:
+                    company, title = "Unknown", raw_title.strip()
+                desc = item.findtext("description") or ""
+                link = item.findtext("link") or ""
+                if matches_criteria(title, desc, None, "Remote"):
+                    jobs.append(
+                        normalize_job(
+                            title=title,
+                            company=company,
+                            location="Remote",
+                            url=link,
+                            description=desc,
+                            source="WeWorkRemotely",
+                        )
+                    )
+        except Exception as e:
+            print(f"[WeWorkRemotely] Error: {e}")
     return jobs
 
 
@@ -496,6 +599,9 @@ def main():
     adzuna_jobs = fetch_adzuna()
     himalayas_jobs = fetch_himalayas()
     themuse_jobs = fetch_themuse()
+    arbeitnow_jobs = fetch_arbeitnow()
+    workingnomads_jobs = fetch_workingnomads()
+    wwr_jobs = fetch_weworkremotely()
     remoteok_jobs = fetch_remoteok()
     jobicy_jobs = fetch_jobicy()
     remotive_jobs = fetch_remotive()
@@ -503,14 +609,19 @@ def main():
 
     print(
         f"Counts -> Adzuna: {len(adzuna_jobs)} | Himalayas: {len(himalayas_jobs)} | "
-        f"TheMuse: {len(themuse_jobs)} | RemoteOK: {len(remoteok_jobs)} | "
-        f"Jobicy: {len(jobicy_jobs)} | Remotive: {len(remotive_jobs)} | JSearch: {len(jsearch_jobs)}"
+        f"TheMuse: {len(themuse_jobs)} | Arbeitnow: {len(arbeitnow_jobs)} | "
+        f"WorkingNomads: {len(workingnomads_jobs)} | WWR: {len(wwr_jobs)} | "
+        f"RemoteOK: {len(remoteok_jobs)} | Jobicy: {len(jobicy_jobs)} | "
+        f"Remotive: {len(remotive_jobs)} | JSearch: {len(jsearch_jobs)}"
     )
 
     all_jobs = (
         adzuna_jobs
         + himalayas_jobs
         + themuse_jobs
+        + arbeitnow_jobs
+        + workingnomads_jobs
+        + wwr_jobs
         + remoteok_jobs
         + jobicy_jobs
         + remotive_jobs
