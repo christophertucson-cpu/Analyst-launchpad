@@ -22,13 +22,13 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     <style>
       * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }}
       body {{ margin: 0; padding: 8px; background: transparent; color: #f8fafc; overflow-x: hidden; }}
-      .deck-wrapper {{ max-width: 440px; margin: 0 auto; position: relative; min-height: 460px; }}
+      .deck-wrapper {{ max-width: 440px; margin: 0 auto; position: relative; min-height: 490px; }}
       .card {{
         background: linear-gradient(160deg, #1e293b 0%, #0f172a 100%);
         border: 1px solid #334155;
         border-radius: 20px;
         padding: 22px;
-        min-height: 370px;
+        min-height: 380px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -85,6 +85,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
       }}
       .primary {{ background: #22c55e; color: #052e16; }}
       .secondary {{ background: #38bdf8; color: #082f49; }}
+      .danger {{ background: rgba(248, 113, 113, 0.18); color: #f87171; border: 1px solid #f87171; }}
       .ghost {{ background: #334155; color: #e2e8f0; }}
     </style>
     </head>
@@ -133,7 +134,8 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
 
           if (detailMode) {{
             root.innerHTML = `
-              <div class="card">
+              <div class="card" id="card">
+                <div class="stamp nope" id="stamp-nope">PASS</div>
                 <div>
                   <div class="badge-row">
                     <span class="badge amber">Exp: ${{expLabel}}</span>
@@ -143,14 +145,16 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
                   <h2>${{job.title}}</h2>
                   <div class="company">${{job.company}}</div>
                   <div class="salary">$${{salMin}} – $${{salMax}} / yr</div>
-                  <div class="desc" style="max-height: 190px;">${{desc}}</div>
+                  <div class="desc" style="max-height: 155px;">${{desc}}</div>
                 </div>
                 <div class="detail-actions">
                   <a class="action-btn primary" href="${{job.apply_url}}" target="_blank" rel="noopener">Open Job Posting & Apply ↗</a>
                   <button class="action-btn secondary" onclick="markApplied()">✅ Mark as Applied & Next</button>
-                  <button class="action-btn ghost" onclick="closeDetails()">← Back to Card</button>
+                  <button class="action-btn danger" onclick="swipeLeft()">✕ Discard & Next</button>
+                  <button class="action-btn ghost" onclick="closeDetails()">← Back to Front</button>
                 </div>
               </div>`;
+            attachSwipeHandlers(true);
             return;
           }}
 
@@ -177,7 +181,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
               <button class="btn-circle btn-info" onclick="swipeRight()" aria-label="Details and Apply">★</button>
             </div>`;
 
-          attachSwipeHandlers();
+          attachSwipeHandlers(false);
         }}
 
         function swipeLeft() {{
@@ -207,7 +211,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
           render();
         }}
 
-        function attachSwipeHandlers() {{
+        function attachSwipeHandlers(isDetail) {{
           const card = document.getElementById("card");
           const nopeStamp = document.getElementById("stamp-nope");
           const applyStamp = document.getElementById("stamp-apply");
@@ -223,8 +227,8 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
             if (!dragging) return;
             currentX = e.touches[0].clientX - startX;
             card.style.transform = `translateX(${{currentX}}px) rotate(${{currentX * 0.05}}deg)`;
-            nopeStamp.style.opacity = currentX < -30 ? Math.min(1, (-currentX - 30) / 80) : 0;
-            applyStamp.style.opacity = currentX > 30 ? Math.min(1, (currentX - 30) / 80) : 0;
+            if (nopeStamp) nopeStamp.style.opacity = currentX < -30 ? Math.min(1, (-currentX - 30) / 80) : 0;
+            if (applyStamp) applyStamp.style.opacity = currentX > 30 ? Math.min(1, (currentX - 30) / 80) : 0;
           }}, {{ passive: true }});
 
           card.addEventListener("touchend", () => {{
@@ -233,12 +237,12 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
             card.classList.remove("dragging");
             if (currentX < -95) {{
               swipeLeft();
-            }} else if (currentX > 95) {{
+            }} else if (!isDetail && currentX > 95) {{
               swipeRight();
             }} else {{
               card.style.transform = "";
-              nopeStamp.style.opacity = 0;
-              applyStamp.style.opacity = 0;
+              if (nopeStamp) nopeStamp.style.opacity = 0;
+              if (applyStamp) applyStamp.style.opacity = 0;
             }}
             currentX = 0;
           }});
@@ -249,7 +253,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     </body>
     </html>
     """
-    components.html(html_code, height=520)
+    components.html(html_code, height=560)
 
 
 st.title("📊 Analyst Launchpad")
