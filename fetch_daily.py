@@ -18,10 +18,16 @@ TARGET_KEYWORDS = [
     "bi analyst",
     "operations analyst",
     "junior analyst",
+    "insights analyst",
+    "product analyst",
+    "marketing analyst",
+    "financial analyst",
+    "data specialist",
+    "analytics associate",
 ]
 
 BLOCKED_TITLE_RE = re.compile(
-    r"\b(senior|sr\.?|lead|principal|manager|director|staff|ii|iii|iv|mid[-\s]?level)\b",
+    r"\b(senior|sr\.?|lead|principal|manager|director|staff|ii|iii|iv|mid[-\s]?level|intern|internship)\b",
     re.IGNORECASE,
 )
 
@@ -141,8 +147,10 @@ def fetch_adzuna() -> list[dict]:
     searches = [
         {"what": "remote junior data analyst", "where": "United States", "remote_only": True},
         {"what": "remote entry level data analyst", "where": "United States", "remote_only": True},
-        {"what": "junior data analyst", "where": "Tucson, AZ", "remote_only": False},
+        {"what": "remote reporting analyst", "where": "United States", "remote_only": True},
+        {"what": "remote business intelligence analyst", "where": "United States", "remote_only": True},
         {"what": "data analyst", "where": "Tucson, AZ", "remote_only": False},
+        {"what": "business analyst", "where": "Tucson, AZ", "remote_only": False},
     ]
 
     jobs = []
@@ -156,9 +164,8 @@ def fetch_adzuna() -> list[dict]:
                     "results_per_page": 50,
                     "what": s["what"],
                     "where": s["where"],
-                    "what_exclude": "senior lead principal manager director",
-                    "salary_min": MIN_SALARY,
-                    "max_days_old": 14,
+                    "what_exclude": "senior lead principal manager director intern",
+                    "max_days_old": 30,
                     "content-type": "application/json",
                 },
                 timeout=20,
@@ -186,6 +193,39 @@ def fetch_adzuna() -> list[dict]:
                     )
         except Exception as e:
             print(f"[Adzuna:{s['what']}] Error: {e}")
+    return jobs
+
+
+def fetch_himalayas() -> list[dict]:
+    """Zero-auth remote jobs API from Himalayas."""
+    jobs = []
+    try:
+        resp = requests.get(
+            "https://himalayas.app/jobs/api?limit=50",
+            headers={"User-Agent": "JobTrackerBot/1.0"},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        for item in resp.json().get("jobs", []):
+            title = item.get("title", "")
+            desc = item.get("description") or item.get("excerpt") or ""
+            sal_min = item.get("minSalary") or None
+            sal_max = item.get("maxSalary") or None
+            if matches_criteria(title, desc, sal_min):
+                jobs.append(
+                    normalize_job(
+                        title=title,
+                        company=item.get("companyName", ""),
+                        location="Remote",
+                        url=item.get("applicationLink") or item.get("guid") or "",
+                        description=desc,
+                        source="Himalayas",
+                        salary_min=sal_min,
+                        salary_max=sal_max,
+                    )
+                )
+    except Exception as e:
+        print(f"[Himalayas] Error: {e}")
     return jobs
 
 
@@ -388,17 +428,26 @@ def main():
     supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
     adzuna_jobs = fetch_adzuna()
+    himalayas_jobs = fetch_himalayas()
     remoteok_jobs = fetch_remoteok()
     jobicy_jobs = fetch_jobicy()
     remotive_jobs = fetch_remotive()
     jsearch_jobs = fetch_jsearch()
 
     print(
-        f"Counts -> Adzuna: {len(adzuna_jobs)} | RemoteOK: {len(remoteok_jobs)} | "
-        f"Jobicy: {len(jobicy_jobs)} | Remotive: {len(remotive_jobs)} | JSearch: {len(jsearch_jobs)}"
+        f"Counts -> Adzuna: {len(adzuna_jobs)} | Himalayas: {len(himalayas_jobs)} | "
+        f"RemoteOK: {len(remoteok_jobs)} | Jobicy: {len(jobicy_jobs)} | "
+        f"Remotive: {len(remotive_jobs)} | JSearch: {len(jsearch_jobs)}"
     )
 
-    all_jobs = adzuna_jobs + remoteok_jobs + jobicy_jobs + remotive_jobs + jsearch_jobs
+    all_jobs = (
+        adzuna_jobs
+        + himalayas_jobs
+        + remoteok_jobs
+        + jobicy_jobs
+        + remotive_jobs
+        + jsearch_jobs
+    )
     unique_jobs = {job["dedup_key"]: job for job in all_jobs if job.get("apply_url")}
     batch = list(unique_jobs.values())
 
