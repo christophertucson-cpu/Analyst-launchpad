@@ -41,13 +41,43 @@ MENTIONS_DEGREE_RE = re.compile(
     re.IGNORECASE,
 )
 
+DASH_CHARS = r"[\-\u2010-\u2015\u2212]"
+
 BLOCKED_EXPERIENCE_RE = re.compile(
-    r"(\b[2-9]\+?\s*(-\s*\d+\s*)?years?\s+(of\s+)?(relevant\s+|related\s+|professional\s+|work\s+|data\s+)?experience|"
-    r"\b10\+?\s*years?\s+of\s+experience|"
-    r"minimum\s+(of\s+)?[2-9]\s+years|"
-    r"at\s+least\s+[2-9]\s+years)",
+    rf"(\b(?:[2-9]|1\d)\+?\s*(?:(?:{DASH_CHARS}|to)\s*(?:[2-9]|1\d)\+?)?\s*(?:years?|yrs?)\.?\s*(?:of\s+)?(?:[\w/,-]+\s+){{0,4}}experience|"
+    rf"\b(?:minimum|at\s+least)\s+(?:of\s+)?(?:[2-9]|1\d)\+?\s*(?:years?|yrs?))",
     re.IGNORECASE,
 )
+
+EXPERIENCE_EXTRACT_RE = re.compile(
+    rf"\b(0\s*(?:{DASH_CHARS}|to)\s*1\s*(?:years?|yrs?)|"
+    rf"1\s*(?:year|yr)|"
+    rf"no\s+(?:prior\s+)?experience(?:\s+required)?|"
+    rf"entry[-\s]?level|junior)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_experience(title: str, desc: str) -> str:
+    combined = f"{title} {desc}"
+    # Double-check if a multi-year number slipped in before labeling
+    multi_yr = re.search(
+        rf"\b([2-9]|1\d)\+?\s*(?:(?:{DASH_CHARS}|to)\s*([2-9]|1\d)\+?)?\s*(?:years?|yrs?)\.?\s*(?:of\s+)?(?:[\w/,-]+\s+){{0,3}}experience",
+        combined,
+        re.IGNORECASE,
+    )
+    if multi_yr:
+        return f"{multi_yr.group(0).strip()} (Filtered)"
+
+    match = EXPERIENCE_EXTRACT_RE.search(combined)
+    if not match:
+        return "Not Specified (0–1 Yr Filter)"
+    found = match.group(1).strip().lower()
+    if "no" in found:
+        return "No Experience Required"
+    if "0" in found or "1" in found:
+        return "0–1 Year"
+    return "Entry-Level / Junior"
 
 EXPERIENCE_EXTRACT_RE = re.compile(
     r"\b(0\s*[-–to]+\s*1\s*years?|1\s*year|no\s+(?:prior\s+)?experience(?:\s+required)?|entry[-\s]?level|junior)\b",
