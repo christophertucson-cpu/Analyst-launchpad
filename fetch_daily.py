@@ -49,9 +49,13 @@ DEGREE_WAIVED_RE = re.compile(
     re.IGNORECASE,
 )
 
+BLOCKED_CLEARANCE_RE = re.compile(
+    r"\b(ts/sci|top\s+secret|secret\s+clearance|security\s+clearance|polygraph|geoint|socet\s*gxp)\b",
+    re.IGNORECASE,
+)
+
 DASH_CHARS = r"[\-\u2010-\u2015\u2212]"
 
-# Catches "2+ years of ... experience", "3-5+ years experience", AND "2+ years in: Financial Analysis"
 BLOCKED_EXPERIENCE_RE = re.compile(
     rf"(\b(?:[2-9]|1\d)\+?\s*(?:(?:{DASH_CHARS}|to)\s*(?:[2-9]|1\d)\+?)?\s*(?:years?|yrs?)\.?\s*"
     rf"(?:(?:of\s+)?(?:[\w/,-]+\s+){{0,4}}experience|\bin\b)|"
@@ -66,6 +70,29 @@ EXPERIENCE_EXTRACT_RE = re.compile(
     rf"entry[-\s]?level|junior)\b",
     re.IGNORECASE,
 )
+
+USER_SKILL_PATTERNS = {
+    "SQL": re.compile(r"\bsql\b", re.IGNORECASE),
+    "BigQuery": re.compile(r"\bbigquery\b", re.IGNORECASE),
+    "MySQL": re.compile(r"\bmysql\b", re.IGNORECASE),
+    "PostgreSQL": re.compile(r"\bpostgres(?:ql)?\b", re.IGNORECASE),
+    "Python": re.compile(r"\bpython\b", re.IGNORECASE),
+    "pandas": re.compile(r"\bpandas\b", re.IGNORECASE),
+    "Tableau": re.compile(r"\btableau\b", re.IGNORECASE),
+    "Power BI": re.compile(r"\bpower\s*bi\b", re.IGNORECASE),
+    "Excel": re.compile(r"\b(?:excel|spreadsheets?|google\s*sheets)\b", re.IGNORECASE),
+    "ETL / Pipelines": re.compile(r"\b(?:etl|data\s*pipelines?|ingestion|data\s*warehouse)\b", re.IGNORECASE),
+    "APIs": re.compile(r"\b(?:apis?|rest\s*api|json)\b", re.IGNORECASE),
+    "Data QA / Privacy": re.compile(r"\b(?:data\s*quality|qa|reconcil|pii|privacy|compliance)\b", re.IGNORECASE),
+    "KPI / Reporting": re.compile(r"\b(?:kpis?|dashboards?|reporting|variance)\b", re.IGNORECASE),
+}
+
+WORK_FLAG_PATTERNS = {
+    "Contractor / 1099": re.compile(r"\b(?:contractor|1099|independent\s+contractor|c2c|corp[-\s]to[-\s]corp)\b", re.IGNORECASE),
+    "Travel Required": re.compile(r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b", re.IGNORECASE),
+    "Hybrid": re.compile(r"\bhybrid\b", re.IGNORECASE),
+    "Part-Time": re.compile(r"\bpart[-\s]?time\b", re.IGNORECASE),
+}
 
 MIN_SALARY = 47000
 
@@ -95,6 +122,16 @@ def extract_experience(title: str, clean_desc: str) -> str:
     return "Entry-Level / Junior"
 
 
+def extract_matched_skills(title: str, clean_desc: str) -> list[str]:
+    combined = f"{title} {clean_desc}"
+    return [label for label, pat in USER_SKILL_PATTERNS.items() if pat.search(combined)]
+
+
+def extract_work_flags(title: str, clean_desc: str) -> list[str]:
+    combined = f"{title} {clean_desc}"
+    return [label for label, pat in WORK_FLAG_PATTERNS.items() if pat.search(combined)]
+
+
 def matches_criteria(
     title: str,
     description: str,
@@ -111,7 +148,13 @@ def matches_criteria(
     if not any(kw in t_lower for kw in TARGET_KEYWORDS):
         return False
 
-    if require_remote and "remote" not in f"{title} {desc} {location}".lower():
+    if BLOCKED_CLEARANCE_RE.search(f"{title} {desc}"):
+        return False
+
+    loc_check = f"{title} {location} {desc[:600]}".lower()
+    if require_remote and "remote" not in loc_check:
+        return False
+    if "remote" not in loc_check and "tucson" not in loc_check:
         return False
 
     if salary_min and float(salary_min) > 0 and float(salary_min) < MIN_SALARY:
@@ -153,6 +196,8 @@ def normalize_job(
         "salary_max": sal_max_int,
         "no_degree_verified": no_deg,
         "experience_required": extract_experience(clean_title, clean_desc),
+        "matched_skills": extract_matched_skills(clean_title, clean_desc),
+        "work_flags": extract_work_flags(clean_title, clean_desc),
         "apply_url": (url or "").strip(),
         "description": clean_desc,
         "source_platform": source,
@@ -238,7 +283,7 @@ def fetch_himalayas() -> list[dict]:
                 desc = item.get("description") or item.get("excerpt") or ""
                 sal_min = item.get("minSalary") or None
                 sal_max = item.get("maxSalary") or None
-                if matches_criteria(title, desc, sal_min):
+                if matches_criteria(title, desc, sal_min, "Remote"):
                     jobs.append(
                         normalize_job(
                             title=title,
@@ -278,7 +323,7 @@ def fetch_themuse() -> list[dict]:
                 loc_str = ", ".join(locs) if locs else "Remote"
                 if "remote" not in loc_str.lower() and "tucson" not in loc_str.lower():
                     continue
-                if matches_criteria(title, desc, None):
+                if matches_criteria(title, desc, None, loc_str):
                     jobs.append(
                         normalize_job(
                             title=title,
@@ -310,8 +355,7 @@ def fetch_arbeitnow() -> list[dict]:
                     continue
                 title = item.get("title", "")
                 desc = item.get("description", "")
-                loc = item.get("location") or "Remote"
-                if matches_criteria(title, desc, None, loc):
+                if matches_criteria(title, desc, None, "Remote"):
                     jobs.append(
                         normalize_job(
                             title=title,
@@ -410,12 +454,13 @@ def fetch_remoteok() -> list[dict]:
             desc = item.get("description", "")
             sal_min = item.get("salary_min") or None
             sal_max = item.get("salary_max") or None
-            if matches_criteria(title, desc, sal_min):
+            loc = item.get("location") or "Remote"
+            if matches_criteria(title, desc, sal_min, loc):
                 jobs.append(
                     normalize_job(
                         title=title,
                         company=item.get("company", ""),
-                        location=item.get("location") or "Remote",
+                        location=loc,
                         url=item.get("url") or item.get("apply_url", ""),
                         description=desc,
                         source="RemoteOK",
@@ -443,12 +488,13 @@ def fetch_jobicy() -> list[dict]:
             desc = item.get("jobDescription", "")
             sal_min = item.get("annualSalaryMin") or None
             sal_max = item.get("annualSalaryMax") or None
-            if matches_criteria(title, desc, sal_min):
+            loc = item.get("jobGeo") or "Remote"
+            if matches_criteria(title, desc, sal_min, loc):
                 jobs.append(
                     normalize_job(
                         title=title,
                         company=item.get("companyName", ""),
-                        location=item.get("jobGeo") or "Remote",
+                        location=loc,
                         url=item.get("url", ""),
                         description=desc,
                         source="Jobicy",
@@ -474,12 +520,13 @@ def fetch_remotive() -> list[dict]:
         for item in resp.json().get("jobs", []):
             title = item.get("title", "")
             desc = item.get("description", "")
-            if matches_criteria(title, desc, None):
+            loc = item.get("candidate_required_location") or "Remote"
+            if matches_criteria(title, desc, None, loc):
                 jobs.append(
                     normalize_job(
                         title=title,
                         company=item.get("company_name", ""),
-                        location=item.get("candidate_required_location") or "Remote",
+                        location=loc,
                         url=item.get("url", ""),
                         description=desc,
                         source="Remotive",
@@ -534,12 +581,12 @@ def fetch_jsearch() -> list[dict]:
                     sal_min = sal_min * 2080
                     sal_max = (sal_max * 2080) if sal_max else None
 
-                if matches_criteria(title, desc, sal_min):
-                    loc = (
-                        "Remote"
-                        if item.get("job_is_remote")
-                        else f"{item.get('job_city', '')}, {item.get('job_state', '')}".strip(", ")
-                    )
+                loc = (
+                    "Remote"
+                    if item.get("job_is_remote")
+                    else f"{item.get('job_city', '')}, {item.get('job_state', '')}".strip(", ")
+                )
+                if matches_criteria(title, desc, sal_min, loc):
                     jobs.append(
                         normalize_job(
                             title=title,
@@ -562,25 +609,36 @@ def generate_daily_drill(supabase: Client):
     today = datetime.date.today()
     drills = [
         {
-            "tool_focus": "SQL (BigQuery)",
+            "tool_focus": "SQL (SQLite / BigQuery)",
             "scenario_title": "Fleet Maintenance Cost Anomaly",
-            "business_question": "Write a SQL query using a window function (LAG or AVG OVER) to flag vehicles whose monthly repair cost jumped >40% over their 3-month rolling average.",
+            "business_question": "Query table `drill_data` to calculate each vehicle's total repair spend, service count, and flag vehicles whose total spend exceeds $500.",
             "dataset_csv": "vehicle_id,service_date,part_category,cost\nV101,2026-09-01,Brakes,210\nV101,2026-10-01,Transmission,185\nV101,2026-11-01,Cooling,540\nV102,2026-09-05,Oil,75\nV102,2026-10-05,Tires,420\nV102,2026-11-05,Brakes,190",
-            "hints": "Partition by vehicle_id, order by service_date, and use ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING.",
+            "hints": "Use GROUP BY vehicle_id with SUM(cost) and HAVING SUM(cost) > 500.",
+            "expected_sql": "SELECT vehicle_id, COUNT(*) AS visits, SUM(cost) AS total_cost\nFROM drill_data\nGROUP BY vehicle_id\nHAVING SUM(cost) > 500\nORDER BY total_cost DESC;",
         },
         {
-            "tool_focus": "Python (pandas)",
+            "tool_focus": "SQL (SQLite / BigQuery)",
             "scenario_title": "Hospitality Labor-to-Sales Ratio",
-            "business_question": "Load the shift log CSV in pandas, clean duplicate shift_ids, and calculate labor cost as a percentage of net food sales per daypart.",
-            "dataset_csv": "shift_id,daypart,hours_worked,hourly_rate,net_sales\nS1,Lunch,18,17.50,1420\nS1,Lunch,18,17.50,1420\nS2,Dinner,26,18.00,2650\nS3,Breakfast,12,16.50,610",
-            "hints": "Use df.drop_duplicates(subset=['shift_id']) before computing labor_cost = hours_worked * hourly_rate.",
+            "business_question": "Query `drill_data` (deduplicating identical `shift_id` rows first) to compute total labor cost and labor % of net sales by `daypart`.",
+            "dataset_csv": "shift_id,daypart,hours_worked,hourly_rate,net_sales\nS1,Lunch,18,17.50,1420\nS1,Lunch,18,17.50,1420\nS2,Dinner,26,18.00,2650\nS3,Breakfast,12,16.50,610\nS4,Dinner,24,18.50,2480",
+            "hints": "Use a CTE with SELECT DISTINCT shift_id, daypart, hours_worked, hourly_rate, net_sales before aggregating.",
+            "expected_sql": "WITH clean_shifts AS (\n  SELECT DISTINCT shift_id, daypart, hours_worked, hourly_rate, net_sales\n  FROM drill_data\n)\nSELECT daypart,\n       ROUND(SUM(hours_worked * hourly_rate), 2) AS labor_cost,\n       SUM(net_sales) AS total_sales,\n       ROUND(100.0 * SUM(hours_worked * hourly_rate) / SUM(net_sales), 1) AS labor_pct\nFROM clean_shifts\nGROUP BY daypart\nORDER BY labor_pct DESC;",
         },
         {
-            "tool_focus": "Tableau / KPI Design",
+            "tool_focus": "SQL (SQLite / BigQuery)",
             "scenario_title": "Regional Logistics On-Time Delivery",
-            "business_question": "Design a 3-KPI executive card layout and state-level variance chart showing late shipment bottlenecks by carrier.",
-            "dataset_csv": "shipment_id,carrier,origin_state,days_late,freight_cost\nSH01,FastFreight,AZ,0,320\nSH02,FastFreight,CA,3,410\nSH03,WestHaul,ME,1,290\nSH04,WestHaul,AZ,4,515",
-            "hints": "Create a calculated field for On-Time %: SUM(IIF([days_late]=0, 1, 0)) / COUNT([shipment_id]).",
+            "business_question": "Query `drill_data` to calculate total shipments, average days late, and On-Time % (where `days_late = 0`) for each `carrier`.",
+            "dataset_csv": "shipment_id,carrier,origin_state,days_late,freight_cost\nSH01,FastFreight,AZ,0,320\nSH02,FastFreight,CA,3,410\nSH03,WestHaul,ME,1,290\nSH04,WestHaul,AZ,4,515\nSH05,FastFreight,TX,0,280",
+            "hints": "Use SUM(CASE WHEN days_late = 0 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) for On-Time %.",
+            "expected_sql": "SELECT carrier,\n       COUNT(*) AS shipments,\n       ROUND(AVG(days_late), 2) AS avg_days_late,\n       ROUND(100.0 * SUM(CASE WHEN days_late = 0 THEN 1 ELSE 0 END) / COUNT(*), 1) AS on_time_pct\nFROM drill_data\nGROUP BY carrier\nORDER BY on_time_pct DESC;",
+        },
+        {
+            "tool_focus": "SQL (SQLite / BigQuery)",
+            "scenario_title": "AML Alert Triage & False Positive Rate",
+            "business_question": "Query `drill_data` by `rule_name` to find total alerts, confirmed suspicious cases (`escalated = 1`), and the false-positive rate %.",
+            "dataset_csv": "alert_id,rule_name,amount,escalated\nA1,Rapid_Structuring,9800,1\nA2,Rapid_Structuring,9500,0\nA3,Rapid_Structuring,9200,0\nA4,High_Risk_Geo,14200,1\nA5,High_Risk_Geo,11000,1\nA6,Dormant_Spike,4500,0",
+            "hints": "Group by rule_name and compute 100.0 * SUM(CASE WHEN escalated = 0 THEN 1 ELSE 0 END) / COUNT(*).",
+            "expected_sql": "SELECT rule_name,\n       COUNT(*) AS total_alerts,\n       SUM(escalated) AS confirmed_cases,\n       ROUND(100.0 * SUM(CASE WHEN escalated = 0 THEN 1 ELSE 0 END) / COUNT(*), 1) AS false_positive_pct\nFROM drill_data\nGROUP BY rule_name\nORDER BY false_positive_pct DESC;",
         },
     ]
     chosen = drills[today.toordinal() % len(drills)]
