@@ -232,7 +232,9 @@ def normalize_job(
         "source_platform": source,
         "created_at": posted_at or datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
-    def fetch_adzuna() -> list[dict]:
+
+
+def fetch_adzuna() -> list[dict]:
     if not ADZUNA_APP_ID or not ADZUNA_APP_KEY:
         print("[Adzuna] Skipped (ADZUNA_APP_ID or ADZUNA_APP_KEY not set)")
         return []
