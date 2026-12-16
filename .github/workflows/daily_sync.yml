@@ -1,8 +1,8 @@
 name: Daily Job and Drill Sync
 on:
   schedule:
-    - cron: '0 13 * * *' # Runs daily at 6:00 AM MST (13:00 UTC)
-  workflow_dispatch:     # Lets you trigger a manual run anytime from the Actions tab
+    - cron: '0 13 * * *'
+  workflow_dispatch:
 
 jobs:
   sync:
