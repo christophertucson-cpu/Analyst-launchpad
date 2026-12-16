@@ -31,9 +31,13 @@ BLOCKED_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-BLOCKED_DEGREE_RE = re.compile(
-    r"(bachelor'?s?|master'?s?|4[-\s]?year degree|four[-\s]?year degree|undergraduate degree|"
-    r"college degree required|degree required|b\.?s\.?\s+(in|or|degree)|b\.?a\.?\s+(in|or|degree))",
+STRICT_DEGREE_REQUIRED_RE = re.compile(
+    r"(bachelor'?s?\s+(degree\s+)?(is\s+)?required|degree\s+required|must\s+have\s+a\s+bachelor'?s?|4[-\s]?year\s+degree\s+required)",
+    re.IGNORECASE,
+)
+
+MENTIONS_DEGREE_RE = re.compile(
+    r"(bachelor'?s?|master'?s?|4[-\s]?year degree|undergraduate degree|b\.?s\.?\s+(in|or|degree)|b\.?a\.?\s+(in|or|degree))",
     re.IGNORECASE,
 )
 
@@ -94,10 +98,10 @@ def matches_criteria(
     if salary_min and float(salary_min) > 0 and float(salary_min) < MIN_SALARY:
         return False
 
-    # Block degree requirements unless explicitly waived
+    # Only hard-block if a degree is explicitly mandatory without an experience waiver
     desc_lower = desc.lower()
-    waived = "or equivalent experience" in desc_lower or "no degree" in desc_lower
-    if not waived and BLOCKED_DEGREE_RE.search(desc):
+    waived = "or equivalent" in desc_lower or "no degree" in desc_lower
+    if not waived and STRICT_DEGREE_REQUIRED_RE.search(desc):
         return False
 
     # Block 2+ years of prior experience
@@ -123,6 +127,13 @@ def normalize_job(
     sal_min_int = int(float(salary_min)) if salary_min else MIN_SALARY
     sal_max_int = int(float(salary_max)) if salary_max else sal_min_int
 
+    desc_lower = clean_desc.lower()
+    no_deg = (
+        "no degree" in desc_lower
+        or "or equivalent" in desc_lower
+        or not MENTIONS_DEGREE_RE.search(clean_desc)
+    )
+
     return {
         "dedup_key": make_dedup_key(company, clean_title),
         "title": clean_title,
@@ -130,7 +141,7 @@ def normalize_job(
         "location": (location or "Remote").strip(),
         "salary_min": sal_min_int,
         "salary_max": sal_max_int,
-        "no_degree_verified": True,
+        "no_degree_verified": no_deg,
         "experience_required": extract_experience(clean_title, clean_desc),
         "apply_url": (url or "").strip(),
         "description": clean_desc,
