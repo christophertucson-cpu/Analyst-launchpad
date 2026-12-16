@@ -13,23 +13,52 @@ ADZUNA_APP_ID = (os.getenv("ADZUNA_APP_ID") or "").strip()
 ADZUNA_APP_KEY = (os.getenv("ADZUNA_APP_KEY") or "").strip()
 
 TARGET_KEYWORDS = [
+    # Core Data & BI Roles
     "data analyst",
     "reporting analyst",
     "sql analyst",
     "business intelligence",
     "bi analyst",
-    "operations analyst",
     "junior analyst",
     "insights analyst",
+    "analytics associate",
+    "data specialist",
+    "data coordinator",
+    "data quality analyst",
+    "data governance analyst",
+    "database analyst",
+    "metrics analyst",
+    # Business, Operations & Systems Roles
+    "business analyst",
+    "business systems analyst",
+    "operations analyst",
+    "revenue operations analyst",
+    "revops analyst",
     "product analyst",
     "marketing analyst",
+    "pricing analyst",
+    "supply chain analyst",
+    "logistics analyst",
+    "workforce analyst",
+    "capacity analyst",
+    # Finance, Risk, Compliance & Healthcare Roles
     "financial analyst",
-    "data specialist",
-    "analytics associate",
+    "credit analyst",
+    "risk analyst",
+    "fraud analyst",
+    "aml analyst",
+    "anti-money laundering",
+    "compliance analyst",
+    "claims analyst",
+    "healthcare analyst",
+    "clinical data analyst",
+    "population health analyst",
+    "research analyst",
+    "quantitative analyst",
 ]
 
 BLOCKED_TITLE_RE = re.compile(
-    r"\b(senior|sr\.?|lead|principal|manager|director|staff|ii|iii|iv|mid[-\s]?level|intern|internship)\b",
+    r"\b(senior|sr\.?|lead|principal|manager|director|staff|ii|iii|iv|mid[-\s]?level|intern|internship|vp|vice\s+president|head\s+of)\b",
     re.IGNORECASE,
 )
 
@@ -203,68 +232,82 @@ def normalize_job(
         "source_platform": source,
         "created_at": posted_at or datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
-
-
-def fetch_adzuna() -> list[dict]:
+    def fetch_adzuna() -> list[dict]:
     if not ADZUNA_APP_ID or not ADZUNA_APP_KEY:
         print("[Adzuna] Skipped (ADZUNA_APP_ID or ADZUNA_APP_KEY not set)")
         return []
 
     searches = [
-        {"what": "remote junior data analyst", "where": "United States", "remote_only": True},
-        {"what": "remote entry level data analyst", "where": "United States", "remote_only": True},
-        {"what": "remote reporting analyst", "where": "United States", "remote_only": True},
-        {"what": "remote business intelligence analyst", "where": "United States", "remote_only": True},
-        {"what": "data analyst", "where": "Tucson, AZ", "remote_only": False},
-        {"what": "business analyst", "where": "Tucson, AZ", "remote_only": False},
+        {"what": "remote junior data analyst", "where": "United States", "remote_only": True, "pages": [1, 2]},
+        {"what": "remote entry level data analyst", "where": "United States", "remote_only": True, "pages": [1, 2]},
+        {"what": "remote reporting analyst", "where": "United States", "remote_only": True, "pages": [1, 2]},
+        {"what": "remote business intelligence analyst", "where": "United States", "remote_only": True, "pages": [1]},
+        {"what": "remote operations analyst", "where": "United States", "remote_only": True, "pages": [1]},
+        {"what": "remote compliance analyst", "where": "United States", "remote_only": True, "pages": [1]},
+        {"what": "remote fraud analyst", "where": "United States", "remote_only": True, "pages": [1]},
+        {"what": "remote data specialist", "where": "United States", "remote_only": True, "pages": [1]},
+        {"what": "data analyst", "where": "Tucson, AZ", "remote_only": False, "pages": [1, 2]},
+        {"what": "business analyst", "where": "Tucson, AZ", "remote_only": False, "pages": [1]},
+        {"what": "operations analyst", "where": "Tucson, AZ", "remote_only": False, "pages": [1]},
     ]
 
     jobs = []
     for s in searches:
-        try:
-            resp = requests.get(
-                "https://api.adzuna.com/v1/api/jobs/us/search/1",
-                params={
-                    "app_id": ADZUNA_APP_ID,
-                    "app_key": ADZUNA_APP_KEY,
-                    "results_per_page": 50,
-                    "what": s["what"],
-                    "where": s["where"],
-                    "what_exclude": "senior lead principal manager director intern",
-                    "max_days_old": 30,
-                    "content-type": "application/json",
-                },
-                timeout=20,
-            )
-            resp.raise_for_status()
-            for item in resp.json().get("results", []):
-                title = item.get("title", "")
-                desc = item.get("description", "")
-                sal_min = item.get("salary_min")
-                sal_max = item.get("salary_max")
-                raw_loc = item.get("location", {}).get("display_name", s["where"])
-                if matches_criteria(title, desc, sal_min, raw_loc, require_remote=s["remote_only"]):
-                    jobs.append(
-                        normalize_job(
-                            title=title,
-                            company=item.get("company", {}).get("display_name", ""),
-                            location="Remote" if s["remote_only"] else raw_loc,
-                            url=item.get("redirect_url", ""),
-                            description=desc,
-                            source="Adzuna",
-                            salary_min=sal_min,
-                            salary_max=sal_max,
-                            posted_at=item.get("created"),
+        for page in s["pages"]:
+            try:
+                resp = requests.get(
+                    f"https://api.adzuna.com/v1/api/jobs/us/search/{page}",
+                    params={
+                        "app_id": ADZUNA_APP_ID,
+                        "app_key": ADZUNA_APP_KEY,
+                        "results_per_page": 50,
+                        "what": s["what"],
+                        "where": s["where"],
+                        "what_exclude": "senior lead principal manager director intern",
+                        "max_days_old": 30,
+                        "content-type": "application/json",
+                    },
+                    timeout=20,
+                )
+                resp.raise_for_status()
+                for item in resp.json().get("results", []):
+                    title = item.get("title", "")
+                    desc = item.get("description", "")
+                    sal_min = item.get("salary_min")
+                    sal_max = item.get("salary_max")
+                    raw_loc = item.get("location", {}).get("display_name", s["where"])
+                    if matches_criteria(title, desc, sal_min, raw_loc, require_remote=s["remote_only"]):
+                        jobs.append(
+                            normalize_job(
+                                title=title,
+                                company=item.get("company", {}).get("display_name", ""),
+                                location="Remote" if s["remote_only"] else raw_loc,
+                                url=item.get("redirect_url", ""),
+                                description=desc,
+                                source="Adzuna",
+                                salary_min=sal_min,
+                                salary_max=sal_max,
+                                posted_at=item.get("created"),
+                            )
                         )
-                    )
-        except Exception as e:
-            print(f"[Adzuna:{s['what']}] Error: {e}")
+            except Exception as e:
+                print(f"[Adzuna:{s['what']}:p{page}] Error: {e}")
     return jobs
 
 
 def fetch_himalayas() -> list[dict]:
     jobs = []
-    for query in ["data analyst", "reporting analyst", "business intelligence"]:
+    queries = [
+        "data analyst",
+        "reporting analyst",
+        "business intelligence",
+        "operations analyst",
+        "business analyst",
+        "fraud analyst",
+        "compliance analyst",
+        "data specialist",
+    ]
+    for query in queries:
         try:
             resp = requests.get(
                 "https://himalayas.app/jobs/api/search",
@@ -303,46 +346,48 @@ def fetch_himalayas() -> list[dict]:
 
 def fetch_themuse() -> list[dict]:
     jobs = []
-    for page in [1, 2]:
-        try:
-            resp = requests.get(
-                "https://www.themuse.com/api/public/jobs",
-                params={
-                    "category": "Data and Analytics",
-                    "level": "Entry Level",
-                    "page": page,
-                },
-                headers={"User-Agent": "JobTrackerBot/1.0"},
-                timeout=20,
-            )
-            resp.raise_for_status()
-            for item in resp.json().get("results", []):
-                title = item.get("name", "")
-                desc = item.get("contents", "")
-                locs = [l.get("name", "") for l in item.get("locations", [])]
-                loc_str = ", ".join(locs) if locs else "Remote"
-                if "remote" not in loc_str.lower() and "tucson" not in loc_str.lower():
-                    continue
-                if matches_criteria(title, desc, None, loc_str):
-                    jobs.append(
-                        normalize_job(
-                            title=title,
-                            company=item.get("company", {}).get("name", ""),
-                            location="Remote" if "remote" in loc_str.lower() else loc_str,
-                            url=item.get("refs", {}).get("landing_page", ""),
-                            description=desc,
-                            source="The Muse",
-                            posted_at=item.get("publication_date"),
+    categories = ["Data and Analytics", "Business Operations", "Finance"]
+    for cat in categories:
+        for page in [1, 2, 3]:
+            try:
+                resp = requests.get(
+                    "https://www.themuse.com/api/public/jobs",
+                    params={
+                        "category": cat,
+                        "level": "Entry Level",
+                        "page": page,
+                    },
+                    headers={"User-Agent": "JobTrackerBot/1.0"},
+                    timeout=20,
+                )
+                resp.raise_for_status()
+                for item in resp.json().get("results", []):
+                    title = item.get("name", "")
+                    desc = item.get("contents", "")
+                    locs = [l.get("name", "") for l in item.get("locations", [])]
+                    loc_str = ", ".join(locs) if locs else "Remote"
+                    if "remote" not in loc_str.lower() and "tucson" not in loc_str.lower():
+                        continue
+                    if matches_criteria(title, desc, None, loc_str):
+                        jobs.append(
+                            normalize_job(
+                                title=title,
+                                company=item.get("company", {}).get("name", ""),
+                                location="Remote" if "remote" in loc_str.lower() else loc_str,
+                                url=item.get("refs", {}).get("landing_page", ""),
+                                description=desc,
+                                source="The Muse",
+                                posted_at=item.get("publication_date"),
+                            )
                         )
-                    )
-        except Exception as e:
-            print(f"[TheMuse:p{page}] Error: {e}")
+            except Exception as e:
+                print(f"[TheMuse:{cat}:p{page}] Error: {e}")
     return jobs
 
 
 def fetch_arbeitnow() -> list[dict]:
     jobs = []
-    for page in [1, 2]:
+    for page in [1, 2, 3, 4]:
         try:
             resp = requests.get(
                 f"https://www.arbeitnow.com/api/job-board-api?page={page}",
@@ -405,6 +450,7 @@ def fetch_weworkremotely() -> list[dict]:
     feeds = [
         "https://weworkremotely.com/categories/remote-programming-jobs.rss",
         "https://weworkremotely.com/categories/all-other-remote-jobs.rss",
+        "https://weworkremotely.com/categories/remote-business-exec-management-jobs.rss",
     ]
     jobs = []
     for feed_url in feeds:
@@ -476,65 +522,67 @@ def fetch_remoteok() -> list[dict]:
 
 def fetch_jobicy() -> list[dict]:
     jobs = []
-    try:
-        resp = requests.get(
-            "https://jobicy.com/api/v2/remote-jobs?count=50&tag=data",
-            headers={"User-Agent": "JobTrackerBot/1.0"},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        for item in resp.json().get("jobs", []):
-            title = item.get("jobTitle", "")
-            desc = item.get("jobDescription", "")
-            sal_min = item.get("annualSalaryMin") or None
-            sal_max = item.get("annualSalaryMax") or None
-            loc = item.get("jobGeo") or "Remote"
-            if matches_criteria(title, desc, sal_min, loc):
-                jobs.append(
-                    normalize_job(
-                        title=title,
-                        company=item.get("companyName", ""),
-                        location=loc,
-                        url=item.get("url", ""),
-                        description=desc,
-                        source="Jobicy",
-                        salary_min=sal_min,
-                        salary_max=sal_max,
-                        posted_at=item.get("pubDate"),
+    for tag in ["data", "analytics", "finance"]:
+        try:
+            resp = requests.get(
+                f"https://jobicy.com/api/v2/remote-jobs?count=50&tag={tag}",
+                headers={"User-Agent": "JobTrackerBot/1.0"},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("jobs", []):
+                title = item.get("jobTitle", "")
+                desc = item.get("jobDescription", "")
+                sal_min = item.get("annualSalaryMin") or None
+                sal_max = item.get("annualSalaryMax") or None
+                loc = item.get("jobGeo") or "Remote"
+                if matches_criteria(title, desc, sal_min, loc):
+                    jobs.append(
+                        normalize_job(
+                            title=title,
+                            company=item.get("companyName", ""),
+                            location=loc,
+                            url=item.get("url", ""),
+                            description=desc,
+                            source="Jobicy",
+                            salary_min=sal_min,
+                            salary_max=sal_max,
+                            posted_at=item.get("pubDate"),
+                        )
                     )
-                )
-    except Exception as e:
-        print(f"[Jobicy] Error: {e}")
+        except Exception as e:
+            print(f"[Jobicy:{tag}] Error: {e}")
     return jobs
 
 
 def fetch_remotive() -> list[dict]:
     jobs = []
-    try:
-        resp = requests.get(
-            "https://remotive.com/api/remote-jobs?category=data&limit=50",
-            headers={"User-Agent": "JobTrackerBot/1.0"},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        for item in resp.json().get("jobs", []):
-            title = item.get("title", "")
-            desc = item.get("description", "")
-            loc = item.get("candidate_required_location") or "Remote"
-            if matches_criteria(title, desc, None, loc):
-                jobs.append(
-                    normalize_job(
-                        title=title,
-                        company=item.get("company_name", ""),
-                        location=loc,
-                        url=item.get("url", ""),
-                        description=desc,
-                        source="Remotive",
-                        posted_at=item.get("publication_date"),
+    for cat in ["data", "business", "finance-legal"]:
+        try:
+            resp = requests.get(
+                f"https://remotive.com/api/remote-jobs?category={cat}&limit=50",
+                headers={"User-Agent": "JobTrackerBot/1.0"},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("jobs", []):
+                title = item.get("title", "")
+                desc = item.get("description", "")
+                loc = item.get("candidate_required_location") or "Remote"
+                if matches_criteria(title, desc, None, loc):
+                    jobs.append(
+                        normalize_job(
+                            title=title,
+                            company=item.get("company_name", ""),
+                            location=loc,
+                            url=item.get("url", ""),
+                            description=desc,
+                            source="Remotive",
+                            posted_at=item.get("publication_date"),
+                        )
                     )
-                )
-    except Exception as e:
-        print(f"[Remotive] Error: {e}")
+        except Exception as e:
+            print(f"[Remotive:{cat}] Error: {e}")
     return jobs
 
 
@@ -549,6 +597,10 @@ def fetch_jsearch() -> list[dict]:
         "entry level data analyst remote",
         "reporting analyst remote",
         "sql analyst remote",
+        "junior business analyst remote",
+        "aml analyst remote",
+        "fraud analyst remote",
+        "operations analyst remote",
         "data analyst Tucson AZ",
     ]
 
