@@ -4,6 +4,7 @@ import io
 import json
 import re
 import sqlite3
+from fpdf import FPDF
 import streamlit as st
 import streamlit.components.v1 as components
 from supabase import create_client
