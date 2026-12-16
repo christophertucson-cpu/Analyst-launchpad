@@ -158,7 +158,7 @@ def fetch_adzuna() -> list[dict]:
                     "where": s["where"],
                     "what_exclude": "senior lead principal manager director",
                     "salary_min": MIN_SALARY,
-                    "max_days_old": 7,
+                    "max_days_old": 14,
                     "content-type": "application/json",
                 },
                 timeout=20,
@@ -308,7 +308,13 @@ def fetch_jsearch() -> list[dict]:
             resp = requests.get(
                 "https://jsearch.p.rapidapi.com/search",
                 headers=headers,
-                params={"query": q, "page": "1", "num_pages": "1", "date_posted": "3days"},
+                params={
+                    "query": q,
+                    "page": "1",
+                    "num_pages": "1",
+                    "date_posted": "week",
+                    "job_requirements": "no_degree,under_3_years_experience",
+                },
                 timeout=20,
             )
             resp.raise_for_status()
