@@ -8,6 +8,33 @@ import streamlit as st
 import streamlit.components.v1 as components
 from supabase import create_client
 
+st.set_page_config(page_title="Analyst Launchpad", page_icon="📊", layout="centered")
+
+supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_PUBLISHABLE_KEY"])
+
+SKILL_CHECKS = {
+    "SQL": r"\bsql\b",
+    "BigQuery": r"\bbigquery\b",
+    "MySQL": r"\bmysql\b",
+    "PostgreSQL": r"\bpostgres(?:ql)?\b",
+    "Python": r"\bpython\b",
+    "pandas": r"\bpandas\b",
+    "Tableau": r"\btableau\b",
+    "Power BI": r"\bpower\s*bi\b",
+    "Excel": r"\b(?:excel|spreadsheets?|google\s*sheets)\b",
+    "ETL / Pipelines": r"\b(?:etl|data\s*pipelines?|ingestion|data\s*warehouse)\b",
+    "APIs": r"\b(?:apis?|rest\s*api|json)\b",
+    "Data QA / Privacy": r"\b(?:data\s*quality|qa|reconcil|pii|privacy|compliance)\b",
+    "KPI / Reporting": r"\b(?:kpis?|dashboards?|reporting|variance)\b",
+}
+
+FLAG_CHECKS = {
+    "Contractor / 1099": r"\b(?:contractor|1099|independent\s+contractor|c2c|corp[-\s]to[-\s]corp)\b",
+    "Travel Required": r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b",
+    "Hybrid": r"\bhybrid\b",
+    "Part-Time": r"\bpart[-\s]?time\b",
+}
+
 RESUME_BULLET_BANK = [
     {
         "category": "Data Engineering & Automation",
@@ -70,6 +97,52 @@ RESUME_BULLET_BANK = [
         "bullet": "Tracked daily prep par levels, FIFO inventory rotation, and portioning metrics to reduce food spoilage, flag par-level variances early, and protect kitchen gross profit margins.",
     },
 ]
+
+
+def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
+    skills = job.get("matched_skills") or []
+    flags = job.get("work_flags") or []
+    if skills and isinstance(skills, list):
+        return skills, flags if isinstance(flags, list) else []
+
+    text = f"{job.get('title', '')} {job.get('description', '')}"
+    computed_skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
+    computed_flags = [k for k, pat in FLAG_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
+    return computed_skills, computed_flags
+
+
+def generate_cover_letter(job: dict) -> str:
+    today_str = datetime.date.today().strftime("%B %d, %Y")
+    title = job.get("title") or "Junior Data Analyst"
+    company = job.get("company") or "Hiring Team"
+    skills, _ = compute_skills_and_flags(job)
+    top_skills = ", ".join(skills[:5]) if skills else "SQL, Python (pandas), Excel, and Tableau"
+
+    return f"""Christopher Tautimez Cordova
+Tucson, AZ
+(520) 475-8221 • christophertucson@gmail.com • https://www.linkedin.com/in/christopher-tautimez
+
+{today_str}
+
+Hiring Manager
+{company}
+
+Re: Application for {title}
+
+Dear Hiring Manager,
+
+I am excited to apply for the {title} position at {company}. With hands-on experience in {top_skills}, automated data ingestion pipelines, and high-accountability operational data review, I enjoy turning complex, messy datasets into accurate, actionable reporting that teams can rely on.
+
+In my recent analytics and data engineering work, I have focused on measurable data accuracy and practical problem-solving:
+• SQL & Exploratory Data Analysis: Built end-to-end SQL (BigQuery and MySQL) and Tableau projects—including a 12-month Chicago Divvy bikeshare analysis and a Credit Risk exploratory analysis—unifying multi-file datasets, uncovering behavioral trends, and delivering clear KPI dashboards.
+• Automated Pipelines & Data Quality: Engineered a production Python, GitHub Actions, and PostgreSQL (Supabase) ingestion pipeline that pulls structured records from 10+ REST APIs and RSS feeds, normalizes HTML/text schemas, enforces SHA-256 deduplication, and logs daily sync integrity.
+• Compliance, Privacy & Operational Discipline: Working full-time in a demanding correctional environment has trained me to handle sensitive records under strict privacy and security standards, investigate anomalies methodically, and communicate clear findings under pressure.
+
+Having earned my Google Data Analytics Certificate while balancing 12- to 16-hour shifts, I bring strong self-direction, rapid tool adaptability, and attention to detail. Thank you for your time and consideration—I welcome the opportunity to discuss how I can contribute to {company}.
+
+Sincerely,
+
+Christopher Tautimez Cordova"""
 
 
 def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
@@ -182,79 +255,6 @@ def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
         "star_stories": star_stories,
         "tech_questions": tech_questions,
     }
-
-st.set_page_config(page_title="Analyst Launchpad", page_icon="📊", layout="centered")
-
-supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_PUBLISHABLE_KEY"])
-
-SKILL_CHECKS = {
-    "SQL": r"\bsql\b",
-    "BigQuery": r"\bbigquery\b",
-    "MySQL": r"\bmysql\b",
-    "PostgreSQL": r"\bpostgres(?:ql)?\b",
-    "Python": r"\bpython\b",
-    "pandas": r"\bpandas\b",
-    "Tableau": r"\btableau\b",
-    "Power BI": r"\bpower\s*bi\b",
-    "Excel": r"\b(?:excel|spreadsheets?|google\s*sheets)\b",
-    "ETL / Pipelines": r"\b(?:etl|data\s*pipelines?|ingestion|data\s*warehouse)\b",
-    "APIs": r"\b(?:apis?|rest\s*api|json)\b",
-    "Data QA / Privacy": r"\b(?:data\s*quality|qa|reconcil|pii|privacy|compliance)\b",
-    "KPI / Reporting": r"\b(?:kpis?|dashboards?|reporting|variance)\b",
-}
-
-FLAG_CHECKS = {
-    "Contractor / 1099": r"\b(?:contractor|1099|independent\s+contractor|c2c|corp[-\s]to[-\s]corp)\b",
-    "Travel Required": r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b",
-    "Hybrid": r"\bhybrid\b",
-    "Part-Time": r"\bpart[-\s]?time\b",
-}
-
-
-def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
-    skills = job.get("matched_skills") or []
-    flags = job.get("work_flags") or []
-    if skills and isinstance(skills, list):
-        return skills, flags if isinstance(flags, list) else []
-
-    text = f"{job.get('title', '')} {job.get('description', '')}"
-    computed_skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
-    computed_flags = [k for k, pat in FLAG_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
-    return computed_skills, computed_flags
-
-
-def generate_cover_letter(job: dict) -> str:
-    today_str = datetime.date.today().strftime("%B %d, %Y")
-    title = job.get("title") or "Junior Data Analyst"
-    company = job.get("company") or "Hiring Team"
-    skills, _ = compute_skills_and_flags(job)
-    top_skills = ", ".join(skills[:5]) if skills else "SQL, Python (pandas), Excel, and Tableau"
-
-    return f"""Christopher Tautimez Cordova
-Tucson, AZ
-(520) 475-8221 • christophertucson@gmail.com • https://www.linkedin.com/in/christopher-tautimez
-
-{today_str}
-
-Hiring Manager
-{company}
-
-Re: Application for {title}
-
-Dear Hiring Manager,
-
-I am excited to apply for the {title} position at {company}. With hands-on experience in {top_skills}, automated data ingestion pipelines, and high-accountability operational data review, I enjoy turning complex, messy datasets into accurate, actionable reporting that teams can rely on.
-
-In my recent analytics and data engineering work, I have focused on measurable data accuracy and practical problem-solving:
-• SQL & Exploratory Data Analysis: Built end-to-end SQL (BigQuery and MySQL) and Tableau projects—including a 12-month Chicago Divvy bikeshare analysis and a Credit Risk exploratory analysis—unifying multi-file datasets, uncovering behavioral trends, and delivering clear KPI dashboards.
-• Automated Pipelines & Data Quality: Engineered a production Python, GitHub Actions, and PostgreSQL (Supabase) ingestion pipeline that pulls structured records from 10+ REST APIs and RSS feeds, normalizes HTML/text schemas, enforces SHA-256 deduplication, and logs daily sync integrity.
-• Compliance, Privacy & Operational Discipline: Working full-time in a demanding correctional environment has trained me to handle sensitive records under strict privacy and security standards, investigate anomalies methodically, and communicate clear findings under pressure.
-
-Having earned my Google Data Analytics Certificate while balancing 12- to 16-hour shifts, I bring strong self-direction, rapid tool adaptability, and attention to detail. Thank you for your time and consideration—I welcome the opportunity to discuss how I can contribute to {company}.
-
-Sincerely,
-
-Christopher Tautimez Cordova"""
 
 
 def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
@@ -559,6 +559,8 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     </html>
     """
     components.html(html_code, height=620)
+
+
 def run_sqlite_drill(csv_text: str, user_sql: str):
     conn = sqlite3.connect(":memory:")
     cur = conn.cursor()
@@ -605,7 +607,7 @@ def run_sqlite_drill(csv_text: str, user_sql: str):
 
 
 st.title("📊 Analyst Launchpad")
-tab1, tab2, tab3 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅ Applied"])
+tab1, tab2, tab3, tab4 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅ Applied", "🎯 Tailor & Prep"])
 
 with tab1:
     c1, c2 = st.columns([2, 1])
@@ -799,3 +801,74 @@ with tab3:
                         height=220,
                         key=f"cl_{job['id']}",
                     )
+
+with tab4:
+    st.subheader("🎯 Dynamic Resume Matcher & Interview Prep")
+    source_mode = st.radio(
+        "Target Job Source",
+        ["Pick from Saved / New Jobs", "Paste Any Job Description"],
+        horizontal=True,
+    )
+
+    target_title = "Junior Data Analyst"
+    target_company = "Target Company"
+    target_jd = ""
+
+    if source_mode == "Pick from Saved / New Jobs":
+        all_jobs_res = (
+            supabase.table("jobs")
+            .select("id, title, company, description, status")
+            .in_("status", ["new", "applied"])
+            .order("created_at", desc=True)
+            .limit(80)
+            .execute()
+        )
+        job_choices = all_jobs_res.data or []
+        if not job_choices:
+            st.info("No saved or new jobs found yet. Switch to 'Paste Any Job Description' or run a sync.")
+        else:
+            labels = [
+                f"{'✅' if j.get('status') == 'applied' else '🆕'} {j['title']} — {j['company']}"
+                for j in job_choices
+            ]
+            picked_idx = st.selectbox("Select Job", range(len(labels)), format_func=lambda i: labels[i])
+            chosen_job = job_choices[picked_idx]
+            target_title = chosen_job.get("title") or target_title
+            target_company = chosen_job.get("company") or target_company
+            target_jd = chosen_job.get("description") or ""
+    else:
+        c_title, c_comp = st.columns(2)
+        with c_title:
+            target_title = st.text_input("Job Title", value="Junior Data Analyst")
+        with c_comp:
+            target_company = st.text_input("Company", value="")
+        target_jd = st.text_area("Paste Job Description", height=160, placeholder="Paste responsibilities and requirements here...")
+
+    if target_jd.strip():
+        kit = build_tailored_kit(target_title, target_company, target_jd)
+        st.success(f"**Detected Track:** {kit['focus_label']}")
+
+        if kit["detected_skills"]:
+            st.markdown("**🔑 Matched ATS Keywords:** " + " • ".join(f"`{s}`" for s in kit["detected_skills"]))
+
+        st.markdown("### 1. Tailored Professional Summary")
+        st.text_area("Copy Summary into Resume:", value=kit["summary"], height=120, key="tailored_summary_box")
+
+        st.markdown("### 2. Top Ranked Resume Bullets for This Role")
+        formatted_bullets = "\n".join(f"• {b['bullet']}" for b in kit["top_bullets"])
+        for b in kit["top_bullets"]:
+            st.markdown(f"- **[{b['project']}]** {b['bullet']}")
+        st.text_area("Copy Top 6 Bullets:", value=formatted_bullets, height=170, key="tailored_bullets_box")
+
+        st.markdown("### 3. Role-Specific Interview Prep")
+        with st.expander("🗣️ Behavioral STAR Stories (Anchored in Your Experience)", expanded=True):
+            for st_item in kit["star_stories"]:
+                st.markdown(f"**Q: {st_item['prompt']}**")
+                st.text(st_item["star"])
+                st.divider()
+
+        with st.expander("💻 Likely Technical & SQL Questions"):
+            for tq in kit["tech_questions"]:
+                st.markdown(f"- {tq}")
+    else:
+        st.caption("Select a job above or paste a job description to generate tailored bullets and interview prep.")
