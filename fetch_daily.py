@@ -1,41 +1,77 @@
 import os
+import re
 import datetime
 import requests
 from supabase import create_client
 
-SUPABASE_URL = os.environ["SUPABASE_URL"]
-SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"]
-ADZUNA_APP_ID = os.environ["ADZUNA_APP_ID"]
-ADZUNA_APP_KEY = os.environ["ADZUNA_APP_KEY"]
+SUPABASE_URL = os.environ["SUPABASE_URL"].strip()
+SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"].strip()
+ADZUNA_APP_ID = os.environ["ADZUNA_APP_ID"].strip()
+ADZUNA_APP_KEY = os.environ["ADZUNA_APP_KEY"].strip()
 
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
-DEGREE_BLOCKLIST = [
-    "bachelor's required", "bachelors required",
-    "bachelor's degree required", "4-year degree required",
-    "four-year degree required", "bs/ba required"
-]
+BLOCKED_TITLE_RE = re.compile(
+    r"\b(senior|sr\.?|lead|principal|manager|director|staff|ii|iii|iv|mid[-\s]?level)\b",
+    re.IGNORECASE,
+)
 
-def is_no_degree_friendly(description: str) -> bool:
-    desc = (description or "").lower()
-    if "or equivalent experience" in desc or "no degree" in desc:
-        return True
-    return not any(phrase in desc for phrase in DEGREE_BLOCKLIST)
+BLOCKED_DEGREE_RE = re.compile(
+    r"(bachelor'?s?|master'?s?|4[-\s]?year degree|four[-\s]?year degree|undergraduate degree|"
+    r"college degree required|degree required|b\.?s\.?\s+(in|or|degree)|b\.?a\.?\s+(in|or|degree))",
+    re.IGNORECASE,
+)
+
+BLOCKED_EXPERIENCE_RE = re.compile(
+    r"(\b[2-9]\+?\s*(-\s*\d+\s*)?years?\s+(of\s+)?(relevant\s+|related\s+|professional\s+|work\s+|data\s+)?experience|"
+    r"\b10\+?\s*years?\s+of\s+experience|"
+    r"minimum\s+(of\s+)?[2-9]\s+years|"
+    r"at\s+least\s+[2-9]\s+years)",
+    re.IGNORECASE,
+)
+
+def is_strictly_eligible(item: dict) -> bool:
+    title = item.get("title") or ""
+    desc = item.get("description") or ""
+    sal_min = item.get("salary_min")
+    is_predicted = str(item.get("salary_is_predicted", "0"))
+
+    # 1. Require confirmed employer-listed salary >= $47,000
+    if not sal_min or float(sal_min) < 47000 or is_predicted != "0":
+        return False
+
+    # 2. Block mid-level, senior, lead, or management titles
+    if BLOCKED_TITLE_RE.search(title):
+        return False
+
+    # 3. Block degree requirements (unless explicitly waived with equivalent experience / no degree)
+    desc_lower = desc.lower()
+    waived = "or equivalent experience" in desc_lower or "no degree" in desc_lower
+    if not waived and BLOCKED_DEGREE_RE.search(desc):
+        return False
+
+    # 4. Block 2+ years of prior experience (allows 0-1 year / entry-level)
+    if BLOCKED_EXPERIENCE_RE.search(desc):
+        return False
+
+    return True
 
 def fetch_and_store_jobs():
     queries = [
         {"what": "junior data analyst", "where": "remote"},
         {"what": "entry level data analyst", "where": "remote"},
-        {"what": "data analyst", "where": "Tucson, AZ"},
+        {"what": "junior data analyst", "where": "Tucson, AZ"},
+        {"what": "entry level data analyst", "where": "Tucson, AZ"},
     ]
     for q in queries:
         url = "https://api.adzuna.com/v1/api/jobs/us/search/1"
         params = {
             "app_id": ADZUNA_APP_ID,
             "app_key": ADZUNA_APP_KEY,
-            "results_per_page": 25,
+            "results_per_page": 50,
             "what": q["what"],
             "where": q["where"],
+            "what_exclude": "senior lead principal manager director",
             "salary_min": 47000,
             "content-type": "application/json",
         }
@@ -44,21 +80,18 @@ def fetch_and_store_jobs():
             continue
 
         for item in resp.json().get("results", []):
-            desc = item.get("description", "")
-            if not is_no_degree_friendly(desc):
+            if not is_strictly_eligible(item):
                 continue
 
-            sal_min = item.get("salary_min")
-            sal_max = item.get("salary_max") or sal_min
-            if sal_max and sal_max < 47000:
-                continue
+            sal_min = int(float(item["salary_min"]))
+            sal_max = int(float(item.get("salary_max") or sal_min))
 
             record = {
-                "title": item.get("title", "Data Analyst"),
+                "title": item.get("title", "Junior Data Analyst"),
                 "company": item.get("company", {}).get("display_name", "Unknown"),
                 "location": item.get("location", {}).get("display_name", q["where"]),
-                "salary_min": int(sal_min) if sal_min else 47000,
-                "salary_max": int(sal_max) if sal_max else 47000,
+                "salary_min": sal_min,
+                "salary_max": sal_max,
                 "no_degree_verified": True,
                 "source_platform": "Adzuna",
                 "apply_url": item.get("redirect_url"),
