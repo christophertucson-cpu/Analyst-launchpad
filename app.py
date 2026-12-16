@@ -324,14 +324,25 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf.set_auto_page_break(auto=True, margin=13)
     pdf.add_page()
 
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 7, "CHRISTOPHER TAUTIMEZ CORDOVA", ln=True, align="C")
+    usable_w = pdf.w - pdf.l_margin - pdf.r_margin
 
+    def write_line(h: float, text: str, style: str = "", size: float = 9.2):
+        pdf.set_x(pdf.l_margin)
+        pdf.set_font("Helvetica", style, size)
+        pdf.multi_cell(usable_w, h, sanitize_pdf_text(text))
+
+    pdf.set_x(pdf.l_margin)
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(usable_w, 7, "CHRISTOPHER TAUTIMEZ CORDOVA", ln=True, align="C")
+
+    pdf.set_x(pdf.l_margin)
     pdf.set_font("Helvetica", "", 9.5)
-    pdf.cell(0, 5, "Tucson, AZ  |  (520) 475-8221  |  christophertucson@gmail.com", ln=True, align="C")
+    pdf.cell(usable_w, 5, "Tucson, AZ  |  (520) 475-8221  |  christophertucson@gmail.com", ln=True, align="C")
+
+    pdf.set_x(pdf.l_margin)
     pdf.set_text_color(15, 82, 186)
     pdf.cell(
-        0,
+        usable_w,
         5,
         "linkedin.com/in/christopher-tautimez   |   kaggle.com/christophertautimez",
         ln=True,
@@ -342,18 +353,18 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf.ln(2)
 
     def section_header(label: str):
+        pdf.set_x(pdf.l_margin)
         pdf.set_font("Helvetica", "B", 10.5)
         pdf.set_text_color(20, 40, 75)
-        pdf.cell(0, 6, label, ln=True)
+        pdf.cell(usable_w, 6, label, ln=True)
         y = pdf.get_y()
         pdf.set_draw_color(180, 190, 205)
-        pdf.line(15, y, 200, y)
+        pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
         pdf.ln(1.5)
         pdf.set_text_color(0, 0, 0)
 
     section_header("PROFESSIONAL SUMMARY")
-    pdf.set_font("Helvetica", "", 9.5)
-    pdf.multi_cell(0, 4.5, sanitize_pdf_text(kit["summary"]))
+    write_line(4.5, kit["summary"], size=9.5)
     pdf.ln(2)
 
     section_header("TECHNICAL SKILLS")
@@ -365,9 +376,8 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
         "BI, Spreadsheets & Compliance: Tableau, Excel (Pivot Tables, XLOOKUP, Power Query), Google Sheets, Data QA, PII Privacy",
         "Languages: English (Native), Spanish (Native / Full Professional Proficiency)",
     ]
-    pdf.set_font("Helvetica", "", 9.2)
     for line in skill_lines:
-        pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {line}"))
+        write_line(4.3, f"- {line}")
     pdf.ln(2)
 
     section_header("DATA ANALYTICS & ENGINEERING PROJECTS")
@@ -393,11 +403,9 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
             project_bullets[proj_name] = bullets
 
     for proj_name, bullets in list(project_bullets.items())[:3]:
-        pdf.set_font("Helvetica", "B", 9.6)
-        pdf.cell(0, 4.8, sanitize_pdf_text(proj_name), ln=True)
-        pdf.set_font("Helvetica", "", 9.2)
+        write_line(4.8, proj_name, style="B", size=9.6)
         for blt in bullets:
-            pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {blt}"))
+            write_line(4.3, f"- {blt}")
         pdf.ln(1)
 
     section_header("PROFESSIONAL EXPERIENCE")
@@ -418,20 +426,15 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
         ),
     ]
     for role_header, exp_bullets in experiences:
-        pdf.set_font("Helvetica", "B", 9.6)
-        pdf.cell(0, 4.8, sanitize_pdf_text(role_header), ln=True)
-        pdf.set_font("Helvetica", "", 9.2)
+        write_line(4.8, role_header, style="B", size=9.6)
         for blt in exp_bullets:
-            pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {blt}"))
+            write_line(4.3, f"- {blt}")
         pdf.ln(1)
 
     section_header("EDUCATION & CERTIFICATIONS")
-    pdf.set_font("Helvetica", "B", 9.5)
-    pdf.cell(0, 4.6, "Google Data Analytics Professional Certificate | Coursera | Completed Dec 2026", ln=True)
-    pdf.set_font("Helvetica", "", 9.2)
-    pdf.cell(0, 4.4, "- SQL data extraction, R/Python data cleaning, spreadsheet modeling, statistical analysis, and Tableau storytelling.", ln=True)
-    pdf.set_font("Helvetica", "B", 9.5)
-    pdf.cell(0, 4.6, "Tableau Desktop Specialist Coursework | Coursera | 2026", ln=True)
+    write_line(4.6, "Google Data Analytics Professional Certificate | Coursera | Completed Dec 2026", style="B", size=9.5)
+    write_line(4.4, "- SQL data extraction, R/Python data cleaning, spreadsheet modeling, statistical analysis, and Tableau storytelling.")
+    write_line(4.6, "Tableau Desktop Specialist Coursework | Coursera | 2026", style="B", size=9.5)
 
     return bytes(pdf.output())
 
