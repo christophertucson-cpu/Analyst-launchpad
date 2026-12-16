@@ -47,11 +47,6 @@ DEGREE_WAIVED_RE = re.compile(
     re.IGNORECASE,
 )
 
-MENTIONS_DEGREE_RE = re.compile(
-    r"(bachelor'?s?|master'?s?|4[-\s]?year degree|undergraduate degree|b\.?s\.?\s+(in|or|degree)|b\.?a\.?\s+(in|or|degree))",
-    re.IGNORECASE,
-)
-
 DASH_CHARS = r"[\-\u2010-\u2015\u2212]"
 
 BLOCKED_EXPERIENCE_RE = re.compile(
@@ -68,10 +63,17 @@ EXPERIENCE_EXTRACT_RE = re.compile(
     re.IGNORECASE,
 )
 
+MIN_SALARY = 47000
+
+
+def make_dedup_key(company: str, title: str) -> str:
+    clean_c = re.sub(r"[^a-z0-9]", "", (company or "").lower())
+    clean_t = re.sub(r"[^a-z0-9]", "", (title or "").lower())
+    return hashlib.sha256(f"{clean_c}_{clean_t}".encode("utf-8")).hexdigest()[:24]
+
 
 def extract_experience(title: str, desc: str) -> str:
     combined = f"{title} {desc}"
-    # Double-check if a multi-year number slipped in before labeling
     multi_yr = re.search(
         rf"\b([2-9]|1\d)\+?\s*(?:(?:{DASH_CHARS}|to)\s*([2-9]|1\d)\+?)?\s*(?:years?|yrs?)\.?\s*(?:of\s+)?(?:[\w/,-]+\s+){{0,3}}experience",
         combined,
@@ -90,36 +92,8 @@ def extract_experience(title: str, desc: str) -> str:
         return "0–1 Year"
     return "Entry-Level / Junior"
 
-EXPERIENCE_EXTRACT_RE = re.compile(
-    r"\b(0\s*[-–to]+\s*1\s*years?|1\s*year|no\s+(?:prior\s+)?experience(?:\s+required)?|entry[-\s]?level|junior)\b",
-    re.IGNORECASE,
-)
-
-MIN_SALARY = 47000
-
-
-def make_dedup_key(company: str, title: str) -> str:
-    clean_c = re.sub(r"[^a-z0-9]", "", (company or "").lower())
-    clean_t = re.sub(r"[^a-z0-9]", "", (title or "").lower())
-    return hashlib.sha256(f"{clean_c}_{clean_t}".encode("utf-8")).hexdigest()[:24]
-
-
-def extract_experience(title: str, desc: str) -> str:
-    match = EXPERIENCE_EXTRACT_RE.search(f"{title} {desc}")
-    if not match:
-        return "Not Specified (0–1 Yr Filter)"
-    found = match.group(1).strip().lower()
-    if "no" in found:
-        return "No Experience Required"
-    if "0" in found or "1" in found:
-        return "0–1 Year"
-    return "Entry-Level / Junior"
-
 
 def matches_criteria(
-      # Block any Bachelor's/Master's mention unless explicitly preferred/plus or waived with equivalent experience
-    if BLOCKED_DEGREE_RE.search(desc) and not DEGREE_WAIVED_RE.search(desc):
-        return False
     title: str,
     description: str,
     salary_min: float | None,
@@ -138,17 +112,12 @@ def matches_criteria(
     if require_remote and "remote" not in f"{title} {desc} {location}".lower():
         return False
 
-    # Keep if salary is unlisted (None/0) OR meets the $47k floor
     if salary_min and float(salary_min) > 0 and float(salary_min) < MIN_SALARY:
         return False
 
-    # Only hard-block if a degree is explicitly mandatory without an experience waiver
-    desc_lower = desc.lower()
-    waived = "or equivalent" in desc_lower or "no degree" in desc_lower
-    if not waived and STRICT_DEGREE_REQUIRED_RE.search(desc):
+    if BLOCKED_DEGREE_RE.search(desc) and not DEGREE_WAIVED_RE.search(desc):
         return False
 
-    # Block 2+ years of prior experience
     if BLOCKED_EXPERIENCE_RE.search(desc):
         return False
 
@@ -171,12 +140,7 @@ def normalize_job(
     sal_min_int = int(float(salary_min)) if salary_min else MIN_SALARY
     sal_max_int = int(float(salary_max)) if salary_max else sal_min_int
 
-    desc_lower = clean_desc.lower()
-    no_deg = (
-        "no degree" in desc_lower
-        or "or equivalent" in desc_lower
-        or not MENTIONS_DEGREE_RE.search(clean_desc)
-    )
+    no_deg = bool(DEGREE_WAIVED_RE.search(clean_desc)) or not bool(BLOCKED_DEGREE_RE.search(clean_desc))
 
     return {
         "dedup_key": make_dedup_key(company, clean_title),
