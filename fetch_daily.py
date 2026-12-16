@@ -208,35 +208,82 @@ def fetch_adzuna() -> list[dict]:
 
 
 def fetch_himalayas() -> list[dict]:
-    """Zero-auth remote jobs API from Himalayas."""
+    """Filtered remote search from Himalayas (Entry-level, US + Worldwide)."""
     jobs = []
-    try:
-        resp = requests.get(
-            "https://himalayas.app/jobs/api?limit=50",
-            headers={"User-Agent": "JobTrackerBot/1.0"},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        for item in resp.json().get("jobs", []):
-            title = item.get("title", "")
-            desc = item.get("description") or item.get("excerpt") or ""
-            sal_min = item.get("minSalary") or None
-            sal_max = item.get("maxSalary") or None
-            if matches_criteria(title, desc, sal_min):
-                jobs.append(
-                    normalize_job(
-                        title=title,
-                        company=item.get("companyName", ""),
-                        location="Remote",
-                        url=item.get("applicationLink") or item.get("guid") or "",
-                        description=desc,
-                        source="Himalayas",
-                        salary_min=sal_min,
-                        salary_max=sal_max,
+    for query in ["data analyst", "reporting analyst", "business intelligence"]:
+        try:
+            resp = requests.get(
+                "https://himalayas.app/jobs/api/search",
+                params={
+                    "q": query,
+                    "country": "US",
+                    "seniority": "Entry-level",
+                    "sort": "recent",
+                },
+                headers={"User-Agent": "JobTrackerBot/1.0"},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("jobs", []):
+                title = item.get("title", "")
+                desc = item.get("description") or item.get("excerpt") or ""
+                sal_min = item.get("minSalary") or None
+                sal_max = item.get("maxSalary") or None
+                if matches_criteria(title, desc, sal_min):
+                    jobs.append(
+                        normalize_job(
+                            title=title,
+                            company=item.get("companyName", ""),
+                            location="Remote",
+                            url=item.get("applicationLink") or item.get("guid") or "",
+                            description=desc,
+                            source="Himalayas",
+                            salary_min=sal_min,
+                            salary_max=sal_max,
+                        )
                     )
-                )
-    except Exception as e:
-        print(f"[Himalayas] Error: {e}")
+        except Exception as e:
+            print(f"[Himalayas:{query}] Error: {e}")
+    return jobs
+
+
+def fetch_themuse() -> list[dict]:
+    """Zero-auth Entry-Level Data & Analytics jobs from The Muse."""
+    jobs = []
+    for page in [1, 2]:
+        try:
+            resp = requests.get(
+                "https://www.themuse.com/api/public/jobs",
+                params={
+                    "category": "Data and Analytics",
+                    "level": "Entry Level",
+                    "page": page,
+                },
+                headers={"User-Agent": "JobTrackerBot/1.0"},
+                timeout=20,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("results", []):
+                title = item.get("name", "")
+                desc = item.get("contents", "")
+                locs = [l.get("name", "") for l in item.get("locations", [])]
+                loc_str = ", ".join(locs) if locs else "Remote"
+                if "remote" not in loc_str.lower() and "tucson" not in loc_str.lower():
+                    continue
+                if matches_criteria(title, desc, None):
+                    jobs.append(
+                        normalize_job(
+                            title=title,
+                            company=item.get("company", {}).get("name", ""),
+                            location="Remote" if "remote" in loc_str.lower() else loc_str,
+                            url=item.get("refs", {}).get("landing_page", ""),
+                            description=desc,
+                            source="The Muse",
+                            posted_at=item.get("publication_date"),
+                        )
+                    )
+        except Exception as e:
+            print(f"[TheMuse:p{page}] Error: {e}")
     return jobs
 
 
@@ -440,6 +487,7 @@ def main():
 
     adzuna_jobs = fetch_adzuna()
     himalayas_jobs = fetch_himalayas()
+    themuse_jobs = fetch_themuse()
     remoteok_jobs = fetch_remoteok()
     jobicy_jobs = fetch_jobicy()
     remotive_jobs = fetch_remotive()
@@ -447,13 +495,14 @@ def main():
 
     print(
         f"Counts -> Adzuna: {len(adzuna_jobs)} | Himalayas: {len(himalayas_jobs)} | "
-        f"RemoteOK: {len(remoteok_jobs)} | Jobicy: {len(jobicy_jobs)} | "
-        f"Remotive: {len(remotive_jobs)} | JSearch: {len(jsearch_jobs)}"
+        f"TheMuse: {len(themuse_jobs)} | RemoteOK: {len(remoteok_jobs)} | "
+        f"Jobicy: {len(jobicy_jobs)} | Remotive: {len(remotive_jobs)} | JSearch: {len(jsearch_jobs)}"
     )
 
     all_jobs = (
         adzuna_jobs
         + himalayas_jobs
+        + themuse_jobs
         + remoteok_jobs
         + jobicy_jobs
         + remotive_jobs
