@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 from fpdf import FPDF
+from pypdf import PdfReader
 import streamlit as st
 import streamlit.components.v1 as components
 from supabase import create_client
@@ -110,6 +111,49 @@ def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
     computed_skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
     computed_flags = [k for k, pat in FLAG_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
     return computed_skills, computed_flags
+
+
+def extract_resume_profile(uploaded_file) -> dict:
+    reader = PdfReader(uploaded_file)
+    full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, full_text, re.IGNORECASE)]
+    domain_terms = set(
+        re.findall(
+            r"\b(aml|fraud|risk|compliance|credit|underwriting|audit|pii|etl|pipeline|dashboard|kpi|inventory|margin|bilingual|spanish)\b",
+            full_text.lower(),
+        )
+    )
+    return {
+        "raw_text": full_text,
+        "skills": skills,
+        "domain_terms": domain_terms,
+    }
+
+
+def score_job_against_resume(job: dict, resume_profile: dict | None) -> tuple[int, list[str]]:
+    job_skills, _ = compute_skills_and_flags(job)
+    if not resume_profile:
+        base_pct = min(98, max(55, 50 + len(job_skills) * 8))
+        return base_pct, job_skills
+
+    res_skills = set(resume_profile["skills"])
+    overlap_skills = [s for s in job_skills if s in res_skills]
+    job_text = f"{job.get('title', '')} {job.get('description', '')}".lower()
+    job_domains = set(
+        re.findall(
+            r"\b(aml|fraud|risk|compliance|credit|underwriting|audit|pii|etl|pipeline|dashboard|kpi|inventory|margin|bilingual|spanish)\b",
+            job_text,
+        )
+    )
+    domain_overlap = len(resume_profile["domain_terms"] & job_domains)
+
+    if job_skills:
+        skill_ratio = len(overlap_skills) / len(job_skills)
+        score = int(round(45 + skill_ratio * 42 + min(12, domain_overlap * 4)))
+    else:
+        score = int(round(58 + min(25, domain_overlap * 6)))
+
+    return min(99, max(45, score)), (overlap_skills or job_skills)
 
 
 def generate_cover_letter(job: dict) -> str:
@@ -280,7 +324,6 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf.set_auto_page_break(auto=True, margin=13)
     pdf.add_page()
 
-    # Header
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 7, "CHRISTOPHER TAUTIMEZ CORDOVA", ln=True, align="C")
 
@@ -308,13 +351,11 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
         pdf.ln(1.5)
         pdf.set_text_color(0, 0, 0)
 
-    # 1. Tailored Summary
     section_header("PROFESSIONAL SUMMARY")
     pdf.set_font("Helvetica", "", 9.5)
     pdf.multi_cell(0, 4.5, sanitize_pdf_text(kit["summary"]))
     pdf.ln(2)
 
-    # 2. Technical Skills (Prioritizing matched JD keywords)
     section_header("TECHNICAL SKILLS")
     matched_str = ", ".join(kit["detected_skills"]) if kit["detected_skills"] else "SQL, Python, Tableau, Excel"
     skill_lines = [
@@ -329,7 +370,6 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
         pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {line}"))
     pdf.ln(2)
 
-    # 3. Projects (Grouped dynamically from top-ranked bullets + core projects)
     section_header("DATA ANALYTICS & ENGINEERING PROJECTS")
     project_bullets: dict[str, list[str]] = {}
     for b in kit["top_bullets"]:
@@ -360,7 +400,6 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
             pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {blt}"))
         pdf.ln(1)
 
-    # 4. Professional Experience
     section_header("PROFESSIONAL EXPERIENCE")
     experiences = [
         (
@@ -386,7 +425,6 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
             pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {blt}"))
         pdf.ln(1)
 
-    # 5. Education & Certifications
     section_header("EDUCATION & CERTIFICATIONS")
     pdf.set_font("Helvetica", "B", 9.5)
     pdf.cell(0, 4.6, "Google Data Analytics Professional Certificate | Coursera | Completed Dec 2026", ln=True)
@@ -397,14 +435,16 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
 
     return bytes(pdf.output())
 
-
 def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     enriched_jobs = []
     for j in jobs:
         skills, flags = compute_skills_and_flags(j)
-        match_pct = min(98, max(55, 50 + len(skills) * 8))
+        override_skills = j.get("_override_skills")
+        override_pct = j.get("_override_match_pct")
+        final_skills = override_skills if override_skills is not None else skills
+        match_pct = override_pct if override_pct is not None else min(98, max(55, 50 + len(skills) * 8))
         copy_j = dict(j)
-        copy_j["_skills"] = skills
+        copy_j["_skills"] = final_skills
         copy_j["_flags"] = flags
         copy_j["_match_pct"] = match_pct
         copy_j["_cover_letter"] = generate_cover_letter(j)
@@ -758,12 +798,29 @@ with tab1:
         fresh_only = st.toggle("Last 3 Days", value=False)
     w2_only = st.toggle("Hide Contractor / 1099 Roles", value=False)
 
+    uploaded_resume = st.file_uploader(
+        "📄 Upload Resume PDF to Rank & Filter Matching Jobs",
+        type=["pdf"],
+        key="resume_matcher_pdf",
+    )
+    resume_profile = None
+    strong_match_only = False
+    if uploaded_resume is not None:
+        try:
+            resume_profile = extract_resume_profile(uploaded_resume)
+            st.caption(
+                f"Detected Resume Stack: {', '.join(resume_profile['skills']) or 'Core Analytics'}"
+            )
+            strong_match_only = st.toggle("Strong Resume Match Only (70%+ Fit)", value=True)
+        except Exception as pdf_err:
+            st.warning(f"Could not read PDF text: {pdf_err}")
+
     res = (
         supabase.table("jobs")
         .select("*")
         .eq("status", "new")
         .order("created_at", desc=True)
-        .limit(60)
+        .limit(80)
         .execute()
     )
     jobs = res.data or []
@@ -789,6 +846,20 @@ with tab1:
             for j in jobs
             if "Contractor / 1099" not in compute_skills_and_flags(j)[1]
         ]
+
+    scored_jobs = []
+    for j in jobs:
+        fit_pct, matched_list = score_job_against_resume(j, resume_profile)
+        if strong_match_only and fit_pct < 70:
+            continue
+        j_copy = dict(j)
+        j_copy["_override_match_pct"] = fit_pct
+        j_copy["_override_skills"] = matched_list
+        scored_jobs.append(j_copy)
+
+    if resume_profile:
+        scored_jobs.sort(key=lambda x: x["_override_match_pct"], reverse=True)
+    jobs = scored_jobs
 
     if not jobs:
         st.info("No matching unreviewed jobs for these filters. Try widening your filter or check back after the next sync.")
