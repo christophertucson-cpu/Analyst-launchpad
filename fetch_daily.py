@@ -30,27 +30,33 @@ BLOCKED_EXPERIENCE_RE = re.compile(
     re.IGNORECASE,
 )
 
-def is_strictly_eligible(item: dict) -> bool:
+def is_strictly_eligible(item: dict, require_remote_keyword: bool = False) -> bool:
     title = item.get("title") or ""
     desc = item.get("description") or ""
+    loc = item.get("location", {}).get("display_name") or ""
     sal_min = item.get("salary_min")
-    is_predicted = str(item.get("salary_is_predicted", "0"))
 
-    # 1. Require confirmed employer-listed salary >= $47,000
-    if not sal_min or float(sal_min) < 47000 or is_predicted != "0":
+    # 1. Require salary >= $47,000 (allows Adzuna's $47K+ salary estimate when employer omits exact number)
+    if not sal_min or float(sal_min) < 47000:
         return False
 
-    # 2. Block mid-level, senior, lead, or management titles
+    # 2. For nationwide queries, confirm "remote" appears in title, description, or location
+    if require_remote_keyword:
+        combined = f"{title} {desc} {loc}".lower()
+        if "remote" not in combined:
+            return False
+
+    # 3. Block mid-level, senior, lead, or management titles
     if BLOCKED_TITLE_RE.search(title):
         return False
 
-    # 3. Block degree requirements (unless explicitly waived with equivalent experience / no degree)
+    # 4. Block degree requirements (unless explicitly waived)
     desc_lower = desc.lower()
     waived = "or equivalent experience" in desc_lower or "no degree" in desc_lower
     if not waived and BLOCKED_DEGREE_RE.search(desc):
         return False
 
-    # 4. Block 2+ years of prior experience (allows 0-1 year / entry-level)
+    # 5. Block 2+ years of prior experience
     if BLOCKED_EXPERIENCE_RE.search(desc):
         return False
 
@@ -58,10 +64,11 @@ def is_strictly_eligible(item: dict) -> bool:
 
 def fetch_and_store_jobs():
     queries = [
-        {"what": "junior data analyst", "where": "remote"},
-        {"what": "entry level data analyst", "where": "remote"},
-        {"what": "junior data analyst", "where": "Tucson, AZ"},
-        {"what": "entry level data analyst", "where": "Tucson, AZ"},
+        {"what": "remote junior data analyst", "where": "United States", "remote_only": True},
+        {"what": "remote entry level data analyst", "where": "United States", "remote_only": True},
+        {"what": "remote data analyst", "where": "United States", "remote_only": True},
+        {"what": "junior data analyst", "where": "Tucson, AZ", "remote_only": False},
+        {"what": "entry level data analyst", "where": "Tucson, AZ", "remote_only": False},
     ]
     for q in queries:
         url = "https://api.adzuna.com/v1/api/jobs/us/search/1"
@@ -80,7 +87,7 @@ def fetch_and_store_jobs():
             continue
 
         for item in resp.json().get("results", []):
-            if not is_strictly_eligible(item):
+            if not is_strictly_eligible(item, require_remote_keyword=q["remote_only"]):
                 continue
 
             sal_min = int(float(item["salary_min"]))
@@ -89,7 +96,7 @@ def fetch_and_store_jobs():
             record = {
                 "title": item.get("title", "Junior Data Analyst"),
                 "company": item.get("company", {}).get("display_name", "Unknown"),
-                "location": item.get("location", {}).get("display_name", q["where"]),
+                "location": "Remote" if q["remote_only"] else item.get("location", {}).get("display_name", q["where"]),
                 "salary_min": sal_min,
                 "salary_max": sal_max,
                 "no_degree_verified": True,
