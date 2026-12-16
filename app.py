@@ -258,6 +258,146 @@ def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
     }
 
 
+def sanitize_pdf_text(text: str) -> str:
+    replacements = {
+        "•": "-",
+        "—": "-",
+        "–": "-",
+        "’": "'",
+        "‘": "'",
+        "“": '"',
+        "”": '"',
+        "…": "...",
+    }
+    for k, v in replacements.items():
+        text = text.replace(k, v)
+    return text.encode("latin-1", "replace").decode("latin-1")
+
+
+def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
+    pdf = FPDF(format="Letter")
+    pdf.set_margins(15, 13, 15)
+    pdf.set_auto_page_break(auto=True, margin=13)
+    pdf.add_page()
+
+    # Header
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(0, 7, "CHRISTOPHER TAUTIMEZ CORDOVA", ln=True, align="C")
+
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.cell(0, 5, "Tucson, AZ  |  (520) 475-8221  |  christophertucson@gmail.com", ln=True, align="C")
+    pdf.set_text_color(15, 82, 186)
+    pdf.cell(
+        0,
+        5,
+        "linkedin.com/in/christopher-tautimez   |   kaggle.com/christophertautimez",
+        ln=True,
+        align="C",
+        link="https://www.kaggle.com/christophertautimez",
+    )
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(2)
+
+    def section_header(label: str):
+        pdf.set_font("Helvetica", "B", 10.5)
+        pdf.set_text_color(20, 40, 75)
+        pdf.cell(0, 6, label, ln=True)
+        y = pdf.get_y()
+        pdf.set_draw_color(180, 190, 205)
+        pdf.line(15, y, 200, y)
+        pdf.ln(1.5)
+        pdf.set_text_color(0, 0, 0)
+
+    # 1. Tailored Summary
+    section_header("PROFESSIONAL SUMMARY")
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.multi_cell(0, 4.5, sanitize_pdf_text(kit["summary"]))
+    pdf.ln(2)
+
+    # 2. Technical Skills (Prioritizing matched JD keywords)
+    section_header("TECHNICAL SKILLS")
+    matched_str = ", ".join(kit["detected_skills"]) if kit["detected_skills"] else "SQL, Python, Tableau, Excel"
+    skill_lines = [
+        f"Role-Matched Stack: {matched_str}",
+        "Querying & Databases: SQL, Google BigQuery, MySQL, PostgreSQL (Supabase), SQLite, CTEs, Window Functions",
+        "Programming & Automation: Python (pandas, NumPy, Requests), REST APIs, JSON/XML Parsing, GitHub Actions, Streamlit",
+        "BI, Spreadsheets & Compliance: Tableau, Excel (Pivot Tables, XLOOKUP, Power Query), Google Sheets, Data QA, PII Privacy",
+        "Languages: English (Native), Spanish (Native / Full Professional Proficiency)",
+    ]
+    pdf.set_font("Helvetica", "", 9.2)
+    for line in skill_lines:
+        pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {line}"))
+    pdf.ln(2)
+
+    # 3. Projects (Grouped dynamically from top-ranked bullets + core projects)
+    section_header("DATA ANALYTICS & ENGINEERING PROJECTS")
+    project_bullets: dict[str, list[str]] = {}
+    for b in kit["top_bullets"]:
+        if "CoreCivic" in b["project"] or "Line Cook" in b["project"]:
+            continue
+        project_bullets.setdefault(b["project"], []).append(b["bullet"])
+
+    fallback_projects = {
+        "Automated Job & Market Data Pipeline (Analyst Launchpad)": [
+            "Engineered an end-to-end automated ETL pipeline using Python, GitHub Actions, and PostgreSQL (Supabase) to ingest, clean, and normalize daily market records from 10+ REST APIs and RSS feeds."
+        ],
+        "Credit Risk & Loan Default Exploratory Analysis": [
+            "Queried and segmented borrower loan records in Google BigQuery to evaluate default rates across credit grades, debt-to-income (DTI) brackets, and loan intent categories, visualizing risk in Tableau."
+        ],
+        "Chicago Divvy Bikeshare Behavioral Analysis": [
+            "Cleaned, standardized, and merged 12 monthly trip datasets totaling 4.68M+ rides using Google Sheets and BigQuery SQL, uncovering a 51% longer trip duration and 86% weekend surge among casual riders."
+        ],
+    }
+    for proj_name, bullets in fallback_projects.items():
+        if len(project_bullets) < 3 and proj_name not in project_bullets:
+            project_bullets[proj_name] = bullets
+
+    for proj_name, bullets in list(project_bullets.items())[:3]:
+        pdf.set_font("Helvetica", "B", 9.6)
+        pdf.cell(0, 4.8, sanitize_pdf_text(proj_name), ln=True)
+        pdf.set_font("Helvetica", "", 9.2)
+        for blt in bullets:
+            pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {blt}"))
+        pdf.ln(1)
+
+    # 4. Professional Experience
+    section_header("PROFESSIONAL EXPERIENCE")
+    experiences = [
+        (
+            "Correctional Officer | CoreCivic - Eloy, AZ | 08/2025 - Present",
+            [
+                "Conduct daily institutional security audits, compliance inspections, and multi-shift accountability counts with 100% documentation accuracy to maintain strict regulatory compliance.",
+                "Analyze behavioral patterns, incident logs, and operational anomalies across 12- to 16-hour shifts to proactively mitigate risk and author audit-ready compliance reports safeguarding PII.",
+            ],
+        ),
+        (
+            "Line Cook & Kitchen Operations | Cafe A La C'Art & Tucson Restaurants - Tucson, AZ | 08/2020 - 07/2025",
+            [
+                "Tracked daily prep par levels, FIFO inventory rotation, and portioning metrics to reduce food spoilage, flag par-level variances early, and protect kitchen gross profit margins.",
+                "Optimized station workflows and ticket execution sequence during peak rushes while maintaining 100% health and safety compliance.",
+            ],
+        ),
+    ]
+    for role_header, exp_bullets in experiences:
+        pdf.set_font("Helvetica", "B", 9.6)
+        pdf.cell(0, 4.8, sanitize_pdf_text(role_header), ln=True)
+        pdf.set_font("Helvetica", "", 9.2)
+        for blt in exp_bullets:
+            pdf.multi_cell(0, 4.3, sanitize_pdf_text(f"- {blt}"))
+        pdf.ln(1)
+
+    # 5. Education & Certifications
+    section_header("EDUCATION & CERTIFICATIONS")
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.cell(0, 4.6, "Google Data Analytics Professional Certificate | Coursera | Completed Dec 2026", ln=True)
+    pdf.set_font("Helvetica", "", 9.2)
+    pdf.cell(0, 4.4, "- SQL data extraction, R/Python data cleaning, spreadsheet modeling, statistical analysis, and Tableau storytelling.", ln=True)
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.cell(0, 4.6, "Tableau Desktop Specialist Coursework | Coursera | 2026", ln=True)
+
+    return bytes(pdf.output())
+
+
 def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     enriched_jobs = []
     for j in jobs:
@@ -849,6 +989,17 @@ with tab4:
         kit = build_tailored_kit(target_title, target_company, target_jd)
         st.success(f"**Detected Track:** {kit['focus_label']}")
 
+        safe_company = re.sub(r"[^A-Za-z0-9]+", "_", target_company or "Tailored").strip("_")
+        pdf_bytes = generate_tailored_resume_pdf(target_title, target_company, kit)
+        st.download_button(
+            label="📥 Download Tailored Resume (ATS PDF)",
+            data=pdf_bytes,
+            file_name=f"Christopher_Tautimez_Cordova_Resume_{safe_company}.pdf",
+            mime="application/pdf",
+            type="primary",
+            use_container_width=True,
+        )
+
         if kit["detected_skills"]:
             st.markdown("**🔑 Matched ATS Keywords:** " + " • ".join(f"`{s}`" for s in kit["detected_skills"]))
 
@@ -872,4 +1023,4 @@ with tab4:
             for tq in kit["tech_questions"]:
                 st.markdown(f"- {tq}")
     else:
-        st.caption("Select a job above or paste a job description to generate tailored bullets and interview prep.")
+        st.caption("Select a job above or paste a job description to generate tailored bullets, a custom PDF resume, and interview prep.")
