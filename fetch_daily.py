@@ -1,10 +1,15 @@
 import os
 import re
 import hashlib
+import datetime
 import requests
-from datetime import datetime, timezone
+from supabase import create_client, Client
 
-# Keywords tuned to your target roles
+SUPABASE_URL = (os.getenv("SUPABASE_URL") or "").strip()
+SUPABASE_KEY = (os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_KEY") or "").strip()
+ADZUNA_APP_ID = (os.getenv("ADZUNA_APP_ID") or "").strip()
+ADZUNA_APP_KEY = (os.getenv("ADZUNA_APP_KEY") or "").strip()
+
 TARGET_KEYWORDS = [
     "data analyst",
     "reporting analyst",
@@ -15,30 +20,82 @@ TARGET_KEYWORDS = [
     "junior analyst",
 ]
 
-EXCLUDE_TITLE_TERMS = ["senior", "sr.", "lead", "principal", "manager", "director", "staff"]
+BLOCKED_TITLE_RE = re.compile(
+    r"\b(senior|sr\.?|lead|principal|manager|director|staff|ii|iii|iv|mid[-\s]?level)\b",
+    re.IGNORECASE,
+)
+
+BLOCKED_DEGREE_RE = re.compile(
+    r"(bachelor'?s?|master'?s?|4[-\s]?year degree|four[-\s]?year degree|undergraduate degree|"
+    r"college degree required|degree required|b\.?s\.?\s+(in|or|degree)|b\.?a\.?\s+(in|or|degree))",
+    re.IGNORECASE,
+)
+
+BLOCKED_EXPERIENCE_RE = re.compile(
+    r"(\b[2-9]\+?\s*(-\s*\d+\s*)?years?\s+(of\s+)?(relevant\s+|related\s+|professional\s+|work\s+|data\s+)?experience|"
+    r"\b10\+?\s*years?\s+of\s+experience|"
+    r"minimum\s+(of\s+)?[2-9]\s+years|"
+    r"at\s+least\s+[2-9]\s+years)",
+    re.IGNORECASE,
+)
+
+EXPERIENCE_EXTRACT_RE = re.compile(
+    r"\b(0\s*[-–to]+\s*1\s*years?|1\s*year|no\s+(?:prior\s+)?experience(?:\s+required)?|entry[-\s]?level|junior)\b",
+    re.IGNORECASE,
+)
+
 MIN_SALARY = 47000
 
 
 def make_dedup_key(company: str, title: str) -> str:
-    """Deterministic key so identical jobs across Adzuna, JSearch, etc. merge cleanly."""
     clean_c = re.sub(r"[^a-z0-9]", "", (company or "").lower())
     clean_t = re.sub(r"[^a-z0-9]", "", (title or "").lower())
-    raw = f"{clean_c}_{clean_t}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+    return hashlib.sha256(f"{clean_c}_{clean_t}".encode("utf-8")).hexdigest()[:24]
 
 
-def matches_criteria(title: str, description: str, salary_min: float | None) -> bool:
+def extract_experience(title: str, desc: str) -> str:
+    match = EXPERIENCE_EXTRACT_RE.search(f"{title} {desc}")
+    if not match:
+        return "Not Specified (0–1 Yr Filter)"
+    found = match.group(1).strip().lower()
+    if "no" in found:
+        return "No Experience Required"
+    if "0" in found or "1" in found:
+        return "0–1 Year"
+    return "Entry-Level / Junior"
+
+
+def matches_criteria(
+    title: str,
+    description: str,
+    salary_min: float | None,
+    location: str = "",
+    require_remote: bool = False,
+) -> bool:
     t_lower = (title or "").lower()
-    d_lower = (description or "").lower()
+    desc = description or ""
 
-    if any(bad in t_lower for bad in EXCLUDE_TITLE_TERMS):
+    if BLOCKED_TITLE_RE.search(title or ""):
         return False
 
     if not any(kw in t_lower for kw in TARGET_KEYWORDS):
         return False
 
-    # Keep if salary is unlisted (None/0) OR meets your $47k floor
-    if salary_min and salary_min > 0 and salary_min < MIN_SALARY:
+    if require_remote and "remote" not in f"{title} {desc} {location}".lower():
+        return False
+
+    # Keep if salary is unlisted (None/0) OR meets the $47k floor
+    if salary_min and float(salary_min) > 0 and float(salary_min) < MIN_SALARY:
+        return False
+
+    # Block degree requirements unless explicitly waived
+    desc_lower = desc.lower()
+    waived = "or equivalent experience" in desc_lower or "no degree" in desc_lower
+    if not waived and BLOCKED_DEGREE_RE.search(desc):
+        return False
+
+    # Block 2+ years of prior experience
+    if BLOCKED_EXPERIENCE_RE.search(desc):
         return False
 
     return True
@@ -55,22 +112,84 @@ def normalize_job(
     salary_max: float | None = None,
     posted_at: str | None = None,
 ) -> dict:
+    clean_title = (title or "Junior Data Analyst").strip()
+    clean_desc = (description or "")[:4000]
+    sal_min_int = int(float(salary_min)) if salary_min else MIN_SALARY
+    sal_max_int = int(float(salary_max)) if salary_max else sal_min_int
+
     return {
-        "dedup_key": make_dedup_key(company, title),
-        "title": (title or "").strip(),
+        "dedup_key": make_dedup_key(company, clean_title),
+        "title": clean_title,
         "company": (company or "Unknown").strip(),
         "location": (location or "Remote").strip(),
-        "salary_min": int(salary_min) if salary_min else None,
-        "salary_max": int(salary_max) if salary_max else None,
-        "url": (url or "").strip(),
-        "description": (description or "")[:4000],  # prevent oversized payloads
-        "source": source,
-        "posted_at": posted_at or datetime.now(timezone.utc).isoformat(),
+        "salary_min": sal_min_int,
+        "salary_max": sal_max_int,
+        "no_degree_verified": True,
+        "experience_required": extract_experience(clean_title, clean_desc),
+        "apply_url": (url or "").strip(),
+        "description": clean_desc,
+        "source_platform": source,
+        "created_at": posted_at or datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
 
 
+def fetch_adzuna() -> list[dict]:
+    if not ADZUNA_APP_ID or not ADZUNA_APP_KEY:
+        print("[Adzuna] Skipped (ADZUNA_APP_ID or ADZUNA_APP_KEY not set)")
+        return []
+
+    searches = [
+        {"what": "remote junior data analyst", "where": "United States", "remote_only": True},
+        {"what": "remote entry level data analyst", "where": "United States", "remote_only": True},
+        {"what": "junior data analyst", "where": "Tucson, AZ", "remote_only": False},
+        {"what": "data analyst", "where": "Tucson, AZ", "remote_only": False},
+    ]
+
+    jobs = []
+    for s in searches:
+        try:
+            resp = requests.get(
+                "https://api.adzuna.com/v1/api/jobs/us/search/1",
+                params={
+                    "app_id": ADZUNA_APP_ID,
+                    "app_key": ADZUNA_APP_KEY,
+                    "results_per_page": 50,
+                    "what": s["what"],
+                    "where": s["where"],
+                    "what_exclude": "senior lead principal manager director",
+                    "salary_min": MIN_SALARY,
+                    "max_days_old": 7,
+                    "content-type": "application/json",
+                },
+                timeout=20,
+            )
+            resp.raise_for_status()
+            for item in resp.json().get("results", []):
+                title = item.get("title", "")
+                desc = item.get("description", "")
+                sal_min = item.get("salary_min")
+                sal_max = item.get("salary_max")
+                raw_loc = item.get("location", {}).get("display_name", s["where"])
+                if matches_criteria(title, desc, sal_min, raw_loc, require_remote=s["remote_only"]):
+                    jobs.append(
+                        normalize_job(
+                            title=title,
+                            company=item.get("company", {}).get("display_name", ""),
+                            location="Remote" if s["remote_only"] else raw_loc,
+                            url=item.get("redirect_url", ""),
+                            description=desc,
+                            source="Adzuna",
+                            salary_min=sal_min,
+                            salary_max=sal_max,
+                            posted_at=item.get("created"),
+                        )
+                    )
+        except Exception as e:
+            print(f"[Adzuna:{s['what']}] Error: {e}")
+    return jobs
+
+
 def fetch_remoteok() -> list[dict]:
-    """Zero-auth full JSON feed from Remote OK."""
     jobs = []
     try:
         resp = requests.get(
@@ -79,9 +198,7 @@ def fetch_remoteok() -> list[dict]:
             timeout=20,
         )
         resp.raise_for_status()
-        data = resp.json()
-        # Element 0 is legal metadata; job objects start at index 1
-        for item in data[1:]:
+        for item in resp.json()[1:]:
             title = item.get("position", "")
             desc = item.get("description", "")
             sal_min = item.get("salary_min") or None
@@ -94,7 +211,7 @@ def fetch_remoteok() -> list[dict]:
                         location=item.get("location") or "Remote",
                         url=item.get("url") or item.get("apply_url", ""),
                         description=desc,
-                        source="remoteok",
+                        source="RemoteOK",
                         salary_min=sal_min,
                         salary_max=sal_max,
                         posted_at=item.get("date"),
@@ -106,7 +223,6 @@ def fetch_remoteok() -> list[dict]:
 
 
 def fetch_jobicy() -> list[dict]:
-    """Zero-auth JSON feed from Jobicy."""
     jobs = []
     try:
         resp = requests.get(
@@ -128,7 +244,7 @@ def fetch_jobicy() -> list[dict]:
                         location=item.get("jobGeo") or "Remote",
                         url=item.get("url", ""),
                         description=desc,
-                        source="jobicy",
+                        source="Jobicy",
                         salary_min=sal_min,
                         salary_max=sal_max,
                         posted_at=item.get("pubDate"),
@@ -140,7 +256,6 @@ def fetch_jobicy() -> list[dict]:
 
 
 def fetch_remotive() -> list[dict]:
-    """Zero-auth JSON feed from Remotive (keep to <= 4 calls/day)."""
     jobs = []
     try:
         resp = requests.get(
@@ -160,7 +275,7 @@ def fetch_remotive() -> list[dict]:
                         location=item.get("candidate_required_location") or "Remote",
                         url=item.get("url", ""),
                         description=desc,
-                        source="remotive",
+                        source="Remotive",
                         posted_at=item.get("publication_date"),
                     )
                 )
@@ -170,7 +285,6 @@ def fetch_remotive() -> list[dict]:
 
 
 def fetch_jsearch() -> list[dict]:
-    """Pulls LinkedIn, Indeed, Glassdoor & ZipRecruiter via RapidAPI JSearch (200 req/mo free)."""
     api_key = os.getenv("RAPIDAPI_KEY")
     if not api_key:
         print("[JSearch] Skipped (RAPIDAPI_KEY not set)")
@@ -182,7 +296,7 @@ def fetch_jsearch() -> list[dict]:
         "reporting analyst remote",
         "sql analyst remote",
         "data analyst Tucson AZ",
-    ]  # 5 queries/day = ~150/month (safely under 200 free cap)
+    ]
 
     headers = {
         "X-RapidAPI-Key": api_key,
@@ -203,7 +317,6 @@ def fetch_jsearch() -> list[dict]:
                 desc = item.get("job_description", "")
                 sal_min = item.get("job_min_salary")
                 sal_max = item.get("job_max_salary")
-                # Normalize hourly rates if returned
                 if sal_min and item.get("job_salary_period") == "HOUR":
                     sal_min = sal_min * 2080
                     sal_max = (sal_max * 2080) if sal_max else None
@@ -221,7 +334,83 @@ def fetch_jsearch() -> list[dict]:
                             location=loc,
                             url=item.get("job_apply_link", ""),
                             description=desc,
-                            source=f"jsearch:{item.get('job_publisher', 'web').lower()}",
+                            source=item.get("job_publisher", "JSearch"),
                             salary_min=sal_min,
                             salary_max=sal_max,
-                            posted_at=item.get("job_posted_at_
+                            posted_at=item.get("job_posted_at_datetime_utc"),
+                        )
+                    )
+        except Exception as e:
+            print(f"[JSearch:{q}] Error: {e}")
+    return jobs
+
+
+def generate_daily_drill(supabase: Client):
+    today = datetime.date.today()
+    drills = [
+        {
+            "tool_focus": "SQL (BigQuery)",
+            "scenario_title": "Fleet Maintenance Cost Anomaly",
+            "business_question": "Write a SQL query using a window function (LAG or AVG OVER) to flag vehicles whose monthly repair cost jumped >40% over their 3-month rolling average.",
+            "dataset_csv": "vehicle_id,service_date,part_category,cost\nV101,2026-09-01,Brakes,210\nV101,2026-10-01,Transmission,185\nV101,2026-11-01,Cooling,540\nV102,2026-09-05,Oil,75\nV102,2026-10-05,Tires,420\nV102,2026-11-05,Brakes,190",
+            "hints": "Partition by vehicle_id, order by service_date, and use ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING.",
+        },
+        {
+            "tool_focus": "Python (pandas)",
+            "scenario_title": "Hospitality Labor-to-Sales Ratio",
+            "business_question": "Load the shift log CSV in pandas, clean duplicate shift_ids, and calculate labor cost as a percentage of net food sales per daypart.",
+            "dataset_csv": "shift_id,daypart,hours_worked,hourly_rate,net_sales\nS1,Lunch,18,17.50,1420\nS1,Lunch,18,17.50,1420\nS2,Dinner,26,18.00,2650\nS3,Breakfast,12,16.50,610",
+            "hints": "Use df.drop_duplicates(subset=['shift_id']) before computing labor_cost = hours_worked * hourly_rate.",
+        },
+        {
+            "tool_focus": "Tableau / KPI Design",
+            "scenario_title": "Regional Logistics On-Time Delivery",
+            "business_question": "Design a 3-KPI executive card layout and state-level variance chart showing late shipment bottlenecks by carrier.",
+            "dataset_csv": "shipment_id,carrier,origin_state,days_late,freight_cost\nSH01,FastFreight,AZ,0,320\nSH02,FastFreight,CA,3,410\nSH03,WestHaul,ME,1,290\nSH04,WestHaul,AZ,4,515",
+            "hints": "Create a calculated field for On-Time %: SUM(IIF([days_late]=0, 1, 0)) / COUNT([shipment_id]).",
+        },
+    ]
+    chosen = drills[today.toordinal() % len(drills)]
+    chosen["drill_date"] = today.isoformat()
+    supabase.table("daily_drills").upsert(chosen, on_conflict="drill_date").execute()
+
+
+def main():
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        raise ValueError("Missing SUPABASE_URL or SUPABASE_SECRET_KEY environment variables.")
+
+    supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+    adzuna_jobs = fetch_adzuna()
+    remoteok_jobs = fetch_remoteok()
+    jobicy_jobs = fetch_jobicy()
+    remotive_jobs = fetch_remotive()
+    jsearch_jobs = fetch_jsearch()
+
+    print(
+        f"Counts -> Adzuna: {len(adzuna_jobs)} | RemoteOK: {len(remoteok_jobs)} | "
+        f"Jobicy: {len(jobicy_jobs)} | Remotive: {len(remotive_jobs)} | JSearch: {len(jsearch_jobs)}"
+    )
+
+    all_jobs = adzuna_jobs + remoteok_jobs + jobicy_jobs + remotive_jobs + jsearch_jobs
+    unique_jobs = {job["dedup_key"]: job for job in all_jobs if job.get("apply_url")}
+    batch = list(unique_jobs.values())
+
+    print(f"Total fetched: {len(all_jobs)} | Unique jobs to upsert: {len(batch)}")
+
+    if batch:
+        supabase.table("jobs").upsert(
+            batch,
+            on_conflict="dedup_key",
+            ignore_duplicates=True,
+        ).execute()
+        print("Supabase upsert complete.")
+    else:
+        print("No new matching jobs found today.")
+
+    generate_daily_drill(supabase)
+    print("Daily drill sync complete.")
+
+
+if __name__ == "__main__":
+    main()
