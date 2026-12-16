@@ -1,5 +1,6 @@
 import os
 import re
+import html
 import hashlib
 import datetime
 import xml.etree.ElementTree as ET
@@ -50,15 +51,17 @@ DEGREE_WAIVED_RE = re.compile(
 
 DASH_CHARS = r"[\-\u2010-\u2015\u2212]"
 
+# Catches "2+ years of ... experience", "3-5+ years experience", AND "2+ years in: Financial Analysis"
 BLOCKED_EXPERIENCE_RE = re.compile(
-    rf"(\b(?:[2-9]|1\d)\+?\s*(?:(?:{DASH_CHARS}|to)\s*(?:[2-9]|1\d)\+?)?\s*(?:years?|yrs?)\.?\s*(?:of\s+)?(?:[\w/,-]+\s+){{0,4}}experience|"
+    rf"(\b(?:[2-9]|1\d)\+?\s*(?:(?:{DASH_CHARS}|to)\s*(?:[2-9]|1\d)\+?)?\s*(?:years?|yrs?)\.?\s*"
+    rf"(?:(?:of\s+)?(?:[\w/,-]+\s+){{0,4}}experience|\bin\b)|"
     rf"\b(?:minimum|at\s+least)\s+(?:of\s+)?(?:[2-9]|1\d)\+?\s*(?:years?|yrs?))",
     re.IGNORECASE,
 )
 
 EXPERIENCE_EXTRACT_RE = re.compile(
     rf"\b(0\s*(?:{DASH_CHARS}|to)\s*1\s*(?:years?|yrs?)|"
-    rf"1\s*(?:year|yr)|"
+    rf"1\+?\s*(?:year|yr)|"
     rf"no\s+(?:prior\s+)?experience(?:\s+required)?|"
     rf"entry[-\s]?level|junior)\b",
     re.IGNORECASE,
@@ -67,22 +70,20 @@ EXPERIENCE_EXTRACT_RE = re.compile(
 MIN_SALARY = 47000
 
 
+def clean_html_text(raw: str) -> str:
+    text = html.unescape(raw or "")
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def make_dedup_key(company: str, title: str) -> str:
     clean_c = re.sub(r"[^a-z0-9]", "", (company or "").lower())
     clean_t = re.sub(r"[^a-z0-9]", "", (title or "").lower())
     return hashlib.sha256(f"{clean_c}_{clean_t}".encode("utf-8")).hexdigest()[:24]
 
 
-def extract_experience(title: str, desc: str) -> str:
-    combined = f"{title} {desc}"
-    multi_yr = re.search(
-        rf"\b([2-9]|1\d)\+?\s*(?:(?:{DASH_CHARS}|to)\s*([2-9]|1\d)\+?)?\s*(?:years?|yrs?)\.?\s*(?:of\s+)?(?:[\w/,-]+\s+){{0,3}}experience",
-        combined,
-        re.IGNORECASE,
-    )
-    if multi_yr:
-        return f"{multi_yr.group(0).strip()} (Filtered)"
-
+def extract_experience(title: str, clean_desc: str) -> str:
+    combined = f"{title} {clean_desc}"
     match = EXPERIENCE_EXTRACT_RE.search(combined)
     if not match:
         return "Not Specified (0–1 Yr Filter)"
@@ -102,7 +103,7 @@ def matches_criteria(
     require_remote: bool = False,
 ) -> bool:
     t_lower = (title or "").lower()
-    desc = description or ""
+    desc = clean_html_text(description)
 
     if BLOCKED_TITLE_RE.search(title or ""):
         return False
@@ -137,7 +138,7 @@ def normalize_job(
     posted_at: str | None = None,
 ) -> dict:
     clean_title = (title or "Junior Data Analyst").strip()
-    clean_desc = (description or "")[:4000]
+    clean_desc = clean_html_text(description)[:4000]
     sal_min_int = int(float(salary_min)) if salary_min else MIN_SALARY
     sal_max_int = int(float(salary_max)) if salary_max else sal_min_int
 
@@ -295,7 +296,6 @@ def fetch_themuse() -> list[dict]:
 
 
 def fetch_arbeitnow() -> list[dict]:
-    """Zero-auth job board API with remote filter."""
     jobs = []
     for page in [1, 2]:
         try:
@@ -328,7 +328,6 @@ def fetch_arbeitnow() -> list[dict]:
 
 
 def fetch_workingnomads() -> list[dict]:
-    """Zero-auth curated remote jobs feed from Working Nomads."""
     jobs = []
     try:
         resp = requests.get(
@@ -359,7 +358,6 @@ def fetch_workingnomads() -> list[dict]:
 
 
 def fetch_weworkremotely() -> list[dict]:
-    """Zero-auth RSS feeds from We Work Remotely."""
     feeds = [
         "https://weworkremotely.com/categories/remote-programming-jobs.rss",
         "https://weworkremotely.com/categories/all-other-remote-jobs.rss",
