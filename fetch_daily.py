@@ -101,6 +101,7 @@ def fetch_and_store_jobs():
                 "salary_max": sal_max,
                 "no_degree_verified": True,
                 "source_platform": "Adzuna",
+                "description": item.get("description", ""),
                 "apply_url": item.get("redirect_url"),
             }
             if record["apply_url"]:
