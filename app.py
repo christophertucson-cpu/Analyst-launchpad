@@ -8,6 +8,181 @@ import streamlit as st
 import streamlit.components.v1 as components
 from supabase import create_client
 
+RESUME_BULLET_BANK = [
+    {
+        "category": "Data Engineering & Automation",
+        "project": "Automated Job & Market Data Pipeline (Analyst Launchpad)",
+        "tags": {"python", "postgresql", "sql", "etl / pipelines", "apis", "data qa / privacy"},
+        "bullet": "Engineered an end-to-end automated ETL pipeline using Python, GitHub Actions, and PostgreSQL (Supabase) to ingest, clean, and normalize daily market records from 10+ REST APIs and RSS feeds.",
+    },
+    {
+        "category": "Data Engineering & Automation",
+        "project": "Automated Job & Market Data Pipeline (Analyst Launchpad)",
+        "tags": {"python", "sql", "data qa / privacy", "etl / pipelines"},
+        "bullet": "Implemented regex schema validation, HTML sanitization, and 24-character SHA-256 hash deduplication to eliminate duplicate records and enforce strict data quality rules.",
+    },
+    {
+        "category": "Risk, Finance & Compliance",
+        "project": "Credit Risk & Loan Default Exploratory Analysis",
+        "tags": {"sql", "bigquery", "tableau", "kpi / reporting", "data qa / privacy"},
+        "bullet": "Queried and segmented borrower loan records in Google BigQuery to evaluate default rates across credit grades, debt-to-income (DTI) brackets, interest rate tiers, and loan intent categories.",
+    },
+    {
+        "category": "Risk, Finance & Compliance",
+        "project": "Credit Risk & Loan Default Exploratory Analysis",
+        "tags": {"tableau", "sql", "bigquery", "kpi / reporting"},
+        "bullet": "Identified high-risk borrower segments and delinquency drivers, building an interactive Tableau dashboard to visualize risk exposure and support data-driven underwriting thresholds.",
+    },
+    {
+        "category": "Product & Behavioral Analytics",
+        "project": "Chicago Divvy Bikeshare Behavioral Analysis",
+        "tags": {"sql", "bigquery", "excel", "tableau", "data qa / privacy"},
+        "bullet": "Cleaned, standardized, and merged 12 monthly trip datasets totaling 4.68M+ rides using Google Sheets and BigQuery SQL, removing null coordinates, test entries, and duration anomalies.",
+    },
+    {
+        "category": "Product & Behavioral Analytics",
+        "project": "Chicago Divvy Bikeshare Behavioral Analysis",
+        "tags": {"tableau", "sql", "kpi / reporting"},
+        "bullet": "Uncovered behavioral differences between casual riders and annual members—including a 51% longer average trip duration and an 86% weekend ride surge—to design targeted conversion recommendations.",
+    },
+    {
+        "category": "Retail, Pricing & Margin Analysis",
+        "project": "Retail Profitability & Discount Impact Analysis (Superstore)",
+        "tags": {"sql", "python", "pandas", "tableau", "kpi / reporting", "excel"},
+        "bullet": "Analyzed multi-year regional sales, profit margins, and discounting tiers using Python (pandas) and SQL to isolate negative-margin product sub-categories and state-level revenue leakage.",
+    },
+    {
+        "category": "Compliance, Auditing & Operations",
+        "project": "Correctional Officer | CoreCivic",
+        "tags": {"data qa / privacy", "kpi / reporting"},
+        "bullet": "Conduct daily institutional security audits, compliance inspections, and multi-shift accountability counts with 100% documentation accuracy to maintain strict regulatory compliance.",
+    },
+    {
+        "category": "Compliance, Auditing & Operations",
+        "project": "Correctional Officer | CoreCivic",
+        "tags": {"data qa / privacy", "kpi / reporting"},
+        "bullet": "Analyze behavioral patterns, incident logs, and operational anomalies across 12- to 16-hour shifts to proactively mitigate risk and author audit-ready compliance reports safeguarding PII.",
+    },
+    {
+        "category": "Inventory & Cost Control",
+        "project": "Line Cook & Kitchen Operations | Tucson, AZ",
+        "tags": {"excel", "kpi / reporting", "data qa / privacy"},
+        "bullet": "Tracked daily prep par levels, FIFO inventory rotation, and portioning metrics to reduce food spoilage, flag par-level variances early, and protect kitchen gross profit margins.",
+    },
+]
+
+
+def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
+    combined = f"{title} {jd_text}".lower()
+    detected_skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, combined, re.IGNORECASE)]
+    skill_set = {s.lower() for s in detected_skills}
+
+    is_risk_aml = bool(re.search(r"\b(aml|fraud|risk|compliance|credit|kyc|sar|underwriting|audit)\b", combined))
+    is_ops_supply = bool(re.search(r"\b(operations|supply\s*chain|logistics|inventory|workforce|capacity)\b", combined))
+    is_bi_report = bool(re.search(r"\b(tableau|power\s*bi|dashboard|kpi|reporting|business\s*intelligence)\b", combined))
+
+    if is_risk_aml:
+        focus_label = "Risk, Fraud & Compliance Analytics"
+        summary = (
+            f"Detail-oriented {title} and Google Data Analytics Certificate graduate with hands-on experience in "
+            f"SQL (BigQuery, MySQL, PostgreSQL), Python (pandas), and Tableau, specializing in risk segmentation, "
+            f"anomaly investigation, and regulatory compliance auditing. Proven track record of 100% documentation "
+            f"accuracy and strict PII protection in high-accountability environments. Bilingual (English/Spanish)."
+        )
+    elif is_ops_supply:
+        focus_label = "Operations, Inventory & Margin Analytics"
+        summary = (
+            f"Analytical {title} and Google Data Analytics Certificate graduate skilled in SQL, Python (pandas), "
+            f"Excel, and Tableau with hands-on operational background in inventory variance tracking, workflow "
+            f"optimization, and root-cause reporting. Proven ability to clean multi-million-row datasets and build "
+            f"automated reporting pipelines that eliminate bottlenecks and protect margins. Bilingual (English/Spanish)."
+        )
+    elif is_bi_report:
+        focus_label = "Business Intelligence & KPI Reporting"
+        summary = (
+            f"Detail-oriented {title} and Google Data Analytics Certificate graduate with practical expertise in "
+            f"SQL (BigQuery, MySQL, PostgreSQL), Tableau, Excel/Google Sheets, and Python. Experienced in unifying "
+            f"multi-source datasets, automating ETL pipelines, and building executive KPI dashboards that translate "
+            f"raw operational and financial data into clear business decisions. Bilingual (English/Spanish)."
+        )
+    else:
+        focus_label = "Core Data & SQL Analytics"
+        summary = (
+            f"Detail-oriented {title} and Google Data Analytics Certificate graduate with hands-on experience in "
+            f"SQL (BigQuery, MySQL, PostgreSQL), Python (pandas, NumPy), Tableau, and Excel/Google Sheets. Proven "
+            f"track record of 100% documentation accuracy, automated ETL pipeline development, and cleaning "
+            f"multi-million-row datasets to deliver actionable insights. Bilingual (English/Spanish)."
+        )
+
+    scored_bullets = []
+    for item in RESUME_BULLET_BANK:
+        overlap = len(item["tags"] & skill_set)
+        if is_risk_aml and "Risk" in item["category"]:
+            overlap += 3
+        if is_risk_aml and "Compliance" in item["category"]:
+            overlap += 2
+        if is_ops_supply and ("Inventory" in item["category"] or "Retail" in item["category"]):
+            overlap += 3
+        if is_bi_report and ("Behavioral" in item["category"] or "Retail" in item["category"]):
+            overlap += 2
+        scored_bullets.append((overlap, item))
+
+    scored_bullets.sort(key=lambda x: x[0], reverse=True)
+    top_bullets = [b[1] for b in scored_bullets[:6]]
+
+    star_stories = [
+        {
+            "prompt": "Tell me about a time you identified an anomaly or prevented an operational/compliance failure.",
+            "star": (
+                "• Situation: During 12- to 16-hour institutional shifts at CoreCivic, accurate headcounts, movement logs, and compliance audits are critical to facility safety and regulatory standards.\n"
+                "• Task: Ensure 100% documentation accuracy across daily inspections while spotting behavioral or procedural anomalies early.\n"
+                "• Action: Cross-checked shift logs against physical audit checkpoints, standardized how incident details were recorded under tight deadlines, and escalated early behavioral pattern shifts.\n"
+                "• Result: Maintained a 100% audit-accuracy record with zero compliance deficiencies—the exact investigative rigor I bring to data QA, fraud/AML triage, and anomaly reporting."
+            ),
+        },
+        {
+            "prompt": "Walk me through a messy dataset you cleaned and turned into an actionable business recommendation.",
+            "star": (
+                "• Situation: Analyzed 12 monthly Chicago Divvy bikeshare files totaling over 4.68 million rides to understand how casual riders differed from annual members.\n"
+                "• Task: Merge inconsistent monthly schemas and isolate actionable behavioral drivers for a membership conversion strategy.\n"
+                "• Action: Cleaned and unified all 12 tables in BigQuery SQL and Google Sheets, filtering out null coordinates, test stations, and negative/zero-second trip anomalies before segmenting ride duration and day-of-week patterns in Tableau.\n"
+                "• Result: Discovered casual riders averaged 51% longer trips and surged 86% on weekends, backing a targeted weekend-pass-to-annual-membership campaign."
+            ),
+        },
+        {
+            "prompt": "How have you used automation or technical tools to solve a real workflow problem?",
+            "star": (
+                "• Situation: Manually searching multiple job boards for entry-level data roles without a 4-year degree requirement was repetitive and prone to duplicate listings.\n"
+                "• Task: Build an automated daily ingestion and filtering system tailored to exact salary, location, and skill criteria.\n"
+                "• Action: Built a Python + GitHub Actions + PostgreSQL (Supabase) pipeline pulling from 10+ REST APIs/RSS feeds with regex validation and 24-character SHA-256 deduplication, paired with a mobile Streamlit dashboard.\n"
+                "• Result: Automated daily collection, eliminated duplicate entries, and created a live tracking and SQL practice environment."
+            ),
+        },
+    ]
+
+    tech_questions = [
+        "How do you deduplicate records in SQL when two rows share the same ID but have different timestamps? (Use `ROW_NUMBER() OVER (PARTITION BY id ORDER BY updated_at DESC)` in a CTE and filter `WHERE rn = 1`.)",
+        "What is the difference between `WHERE` and `HAVING`? (`WHERE` filters individual rows before aggregation; `HAVING` filters grouped results after `GROUP BY`.)",
+        "How do you handle `NULL` values when calculating averages or conversion rates in SQL? (Use `COALESCE(col, 0)` when missing means zero, or `COUNT(col)` vs `COUNT(*)` intentionally so nulls don't skew denominators.)",
+    ]
+    if is_risk_aml:
+        tech_questions.append(
+            "How would you write a SQL query to flag structuring or rapid-velocity transactions? (Use a window function like `SUM(amount) OVER (PARTITION BY account_id ORDER BY tx_time RANGE BETWEEN INTERVAL '24' HOUR PRECEDING AND CURRENT ROW)` and filter near-threshold clusters.)"
+        )
+    if "Python" in detected_skills or "pandas" in detected_skills:
+        tech_questions.append(
+            "In Python `pandas`, how do you inspect and clean missing values and duplicates? (`df.isna().sum()`, `df.drop_duplicates(subset=[...])`, `pd.to_numeric(..., errors='coerce')`, and `fillna()`.)"
+        )
+
+    return {
+        "focus_label": focus_label,
+        "detected_skills": detected_skills,
+        "summary": summary,
+        "top_bullets": top_bullets,
+        "star_stories": star_stories,
+        "tech_questions": tech_questions,
+    }
+
 st.set_page_config(page_title="Analyst Launchpad", page_icon="📊", layout="centered")
 
 supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_PUBLISHABLE_KEY"])
