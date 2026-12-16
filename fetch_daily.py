@@ -31,8 +31,19 @@ BLOCKED_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-STRICT_DEGREE_REQUIRED_RE = re.compile(
-    r"(bachelor'?s?\s+(degree\s+)?(is\s+)?required|degree\s+required|must\s+have\s+a\s+bachelor'?s?|4[-\s]?year\s+degree\s+required)",
+BLOCKED_DEGREE_RE = re.compile(
+    r"(bachelor'?s?|master'?s?|4[-\s]?year\s+degree|four[-\s]?year\s+degree|"
+    r"undergraduate\s+degree|college\s+degree|university\s+degree|"
+    r"\bb\.?s\.?\b|\bb\.?a\.?\b|\bm\.?s\.?\b|\bmba\b)",
+    re.IGNORECASE,
+)
+
+DEGREE_WAIVED_RE = re.compile(
+    r"(or\s+equivalent(\s+work|\s+practical|\s+professional)?\s+experience|"
+    r"experience\s+in\s+lieu\s+of\s+(a\s+)?degree|"
+    r"no\s+degree\s+required|"
+    r"degree\s+(is\s+)?preferred|"
+    r"degree\s+(is\s+)?a\s+plus)",
     re.IGNORECASE,
 )
 
@@ -106,6 +117,9 @@ def extract_experience(title: str, desc: str) -> str:
 
 
 def matches_criteria(
+      # Block any Bachelor's/Master's mention unless explicitly preferred/plus or waived with equivalent experience
+    if BLOCKED_DEGREE_RE.search(desc) and not DEGREE_WAIVED_RE.search(desc):
+        return False
     title: str,
     description: str,
     salary_min: float | None,
