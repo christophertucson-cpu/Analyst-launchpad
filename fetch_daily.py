@@ -30,6 +30,25 @@ BLOCKED_EXPERIENCE_RE = re.compile(
     re.IGNORECASE,
 )
 
+EXPERIENCE_EXTRACT_RE = re.compile(
+    r"\b(0\s*[-–to]+\s*1\s*years?|1\s*year|no\s+(?:prior\s+)?experience(?:\s+required)?|entry[-\s]?level|junior)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_experience(title: str, desc: str) -> str:
+    combined = f"{title} {desc}"
+    match = EXPERIENCE_EXTRACT_RE.search(combined)
+    if not match:
+        return "Not Specified (0–1 Yr Filter)"
+    found = match.group(1).strip().lower()
+    if "no" in found:
+        return "No Experience Required"
+    if "0" in found or "1" in found:
+        return "0–1 Year"
+    return "Entry-Level / Junior"
+
+
 def is_strictly_eligible(item: dict, require_remote_keyword: bool = False) -> bool:
     title = item.get("title") or ""
     desc = item.get("description") or ""
@@ -62,6 +81,7 @@ def is_strictly_eligible(item: dict, require_remote_keyword: bool = False) -> bo
 
     return True
 
+
 def fetch_and_store_jobs():
     queries = [
         {"what": "remote junior data analyst", "where": "United States", "remote_only": True},
@@ -92,20 +112,24 @@ def fetch_and_store_jobs():
 
             sal_min = int(float(item["salary_min"]))
             sal_max = int(float(item.get("salary_max") or sal_min))
+            title = item.get("title", "Junior Data Analyst")
+            desc = item.get("description", "")
 
             record = {
-                "title": item.get("title", "Junior Data Analyst"),
+                "title": title,
                 "company": item.get("company", {}).get("display_name", "Unknown"),
                 "location": "Remote" if q["remote_only"] else item.get("location", {}).get("display_name", q["where"]),
                 "salary_min": sal_min,
                 "salary_max": sal_max,
                 "no_degree_verified": True,
+                "experience_required": extract_experience(title, desc),
                 "source_platform": "Adzuna",
-                "description": item.get("description", ""),
+                "description": desc,
                 "apply_url": item.get("redirect_url"),
             }
             if record["apply_url"]:
                 supabase.table("jobs").upsert(record, on_conflict="apply_url").execute()
+
 
 def generate_daily_drill():
     today = datetime.date.today()
@@ -135,6 +159,7 @@ def generate_daily_drill():
     chosen = drills[today.toordinal() % len(drills)]
     chosen["drill_date"] = today.isoformat()
     supabase.table("daily_drills").upsert(chosen, on_conflict="drill_date").execute()
+
 
 if __name__ == "__main__":
     fetch_and_store_jobs()
