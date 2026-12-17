@@ -1483,6 +1483,55 @@ with tab3:
     applied_jobs = applied_res.data or []
     stages = ["Applied", "Screening", "Interviewing", "Offer", "Rejected"]
 
+    with st.expander("➕ Add Job Applied From Outside Source", expanded=False):
+        with st.form("add_external_job_form", clear_on_submit=True):
+            fc1, fc2 = st.columns(2)
+            with fc1:
+                ext_title = st.text_input("Job Title *", placeholder="e.g. Reporting Analysis & Delivery Specialist")
+                ext_location = st.text_input("Location", value="Remote")
+                ext_source = st.selectbox(
+                    "Source Platform",
+                    ["Direct / Company Site", "LinkedIn", "Indeed", "Referral", "Other"],
+                )
+            with fc2:
+                ext_company = st.text_input("Company *", placeholder="e.g. SKYGEN USA")
+                ext_stage = st.selectbox("Pipeline Stage", stages, index=0)
+                ext_url = st.text_input("Job Posting URL", placeholder="https://...")
+
+            ext_desc = st.text_area(
+                "Job Description (optional — powers Tailor & Prep + Skill Analytics)",
+                height=100,
+                placeholder="Paste responsibilities / skills here...",
+            )
+            ext_notes = st.text_input(
+                "Recruiter / Interview Notes",
+                placeholder="e.g. Interview scheduled for tomorrow at 10am...",
+            )
+
+            submitted = st.form_submit_button("💾 Add to Applied Tracker", type="primary", use_container_width=True)
+            if submitted:
+                if not ext_title.strip() or not ext_company.strip():
+                    st.warning("Please enter both a **Job Title** and **Company**.")
+                else:
+                    try:
+                        payload = {
+                            "title": ext_title.strip(),
+                            "company": ext_company.strip(),
+                            "location": ext_location.strip() or "Remote",
+                            "apply_url": ext_url.strip() or "https://www.google.com",
+                            "source_platform": ext_source,
+                            "status": "applied",
+                            "stage": ext_stage,
+                            "applied_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                            "description": ext_desc.strip(),
+                            "notes": ext_notes.strip(),
+                        }
+                        supabase.table("jobs").insert(payload).execute()
+                        st.success(f"Added **{ext_title.strip()} — {ext_company.strip()}**!")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Supabase error: {e}")
+    
     if not applied_jobs:
         st.info("Jobs you swipe right on and mark as applied will appear here.")
     else:
