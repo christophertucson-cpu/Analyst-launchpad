@@ -446,7 +446,6 @@ PANDAS_DRILLS = [
     },
 ]
 
-
 def get_daily_thinking_scenario(drill_date_str: str | None = None) -> dict:
     if drill_date_str:
         try:
@@ -1566,10 +1565,14 @@ with tab3:
 
                 if new_stage != current_stage or note_val != (job.get("notes") or ""):
                     if st.button("💾 Save Update", key=f"save_{job['id']}", use_container_width=True):
-                        supabase.table("jobs").update(
-                            {"stage": new_stage, "notes": note_val}
-                        ).eq("id", job["id"]).execute()
-                        st.rerun()
+                        try:
+                            supabase.table("jobs").update(
+                                {"stage": new_stage, "notes": note_val}
+                            ).eq("id", job["id"]).execute()
+                            st.success("Saved!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Supabase error: {e}")
 
                 with st.expander("📩 One-Click Follow-Up Message (Email / LinkedIn)"):
                     st.text_area(
