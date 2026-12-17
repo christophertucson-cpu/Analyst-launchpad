@@ -101,6 +101,318 @@ RESUME_BULLET_BANK = [
     },
 ]
 
+THINKING_SCENARIOS = [
+    {
+        "category": "Metrics & Diagnosis",
+        "prompt": "Your dashboard shows active users are flat this month, but revenue dropped 12%. Walk through the exact steps you would take to diagnose the cause before presenting to stakeholders.",
+        "rubric": (
+            "- **Check data integrity first:** Confirm no broken ETL jobs, duplicate rows, or tracking changes.\n"
+            "- **Verify timeframe & baseline:** Is this a sudden drop, seasonality, or a holiday dip?\n"
+            "- **Segment the metric:** Break revenue down by pricing tier, new vs. returning users, product category, and discounts/refunds.\n"
+            "- **Look for business changes:** Recent app releases, promo expirations, or payment processor errors.\n"
+            "- **End with an action:** State what you'd investigate next and who you'd loop in."
+        ),
+    },
+    {
+        "category": "Stakeholder Alignment",
+        "prompt": "Marketing says Q3 revenue was $1.2M, while Finance says it was $1.05M. Both teams are asking you to fix the dashboard before an executive meeting tomorrow. How do you handle this?",
+        "rubric": (
+            "- **Clarify definitions immediately:** Marketing often counts gross bookings or pipeline, while Finance counts net recognized revenue (after refunds/discounts).\n"
+            "- **Compare source tables & filters:** Check date fields (order date vs. invoice/settlement date), currency conversions, and test/internal accounts.\n"
+            "- **Reconcile the exact gap:** Quantify the $150K difference line by line rather than picking a side.\n"
+            "- **Document a single source of truth:** Present both numbers clearly with labels so executives understand why they differ, then agree on a standard metric definition going forward."
+        ),
+    },
+    {
+        "category": "Risk & Fraud Investigation",
+        "prompt": "A banking client notices a sudden 40% spike in small transactions ($45–$49) coming from newly created accounts between 2 AM and 4 AM. How would you investigate this?",
+        "rubric": (
+            "- **Check if it's real or a system bug:** Verify timestamp/timezone logging and payment gateway retries.\n"
+            "- **Look for velocity & clustering:** Group by IP address, device ID, shipping address, card BIN, and account creation time.\n"
+            "- **Compare against baseline:** Is this linked to a legitimate late-night promotion or referral bonus exploit?\n"
+            "- **Assess immediate risk:** Quantify total dollar exposure and chargeback risk.\n"
+            "- **Recommend containment:** Flag suspicious clusters for manual review or suggest temporary velocity limits."
+        ),
+    },
+    {
+        "category": "Product & Experimentation",
+        "prompt": "Your team launched a redesigned checkout button last Tuesday and conversion went up 6%. The product manager wants to declare victory and roll it out to everyone immediately. What do you check first?",
+        "rubric": (
+            "- **Check sample size & statistical significance:** One week may not be enough traffic to rule out random noise.\n"
+            "- **Verify the split & A/B setup:** Were users randomly assigned (50/50), or was the new button only shown to returning users or a specific device type?\n"
+            "- **Check novelty effect & day-of-week:** Compare full-week cycles and see if the lift holds after the first few days.\n"
+            "- **Review guardrail metrics:** Did average order value (AOV), refund rates, or page load times get worse?"
+        ),
+    },
+    {
+        "category": "Data Quality & Ambiguity",
+        "prompt": "You are asked to build a customer retention report, but 28% of the `signup_date` values are NULL and another 5% are in the future. What do you do?",
+        "rubric": (
+            "- **Do not silently drop 33% of rows:** Dropping them biases retention numbers heavily.\n"
+            "- **Trace the root cause:** Check if nulls came from a specific legacy system, migration, or guest checkout flow.\n"
+            "- **Look for proxy fields:** Can you infer signup date from `first_order_date` or `created_at`?\n"
+            "- **Communicate limitations:** Present the clean cohort report alongside a clear caveat explaining the missing/invalid records and ask engineering to fix the upstream validation."
+        ),
+    },
+    {
+        "category": "Operations & Inventory",
+        "prompt": "A regional retail chain reports that top-selling items are frequently out of stock on weekends, yet warehouse inventory numbers look high. How would you diagnose the mismatch?",
+        "rubric": (
+            "- **Separate total vs. location-level stock:** High warehouse totals don't help if stock isn't distributed to the right stores.\n"
+            "- **Check lead times & replenishment schedule:** Are weekend restocks arriving on Monday instead of Friday?\n"
+            "- **Audit phantom inventory:** Compare system counts against physical counts (shrinkage, theft, damaged goods, or unlogged sales).\n"
+            "- **Analyze demand spikes:** Check if weekend sales velocity is outpacing the static reorder point formula."
+        ),
+    },
+    {
+        "category": "Prioritization",
+        "prompt": "Three managers message you at 9 AM: one needs an urgent ad-hoc pull for a 10 AM meeting, one wants a recurring weekly report fixed, and one wants a deep-dive churn analysis by Friday. How do you prioritize?",
+        "rubric": (
+            "- **Assess business impact & hard deadlines:** The 10 AM executive meeting pull is time-sensitive and small in scope.\n"
+            "- **Clarify 'urgent' vs. 'important':** Ask brief scoping questions (exact columns, timeframe, and decision it supports).\n"
+            "- **Communicate trade-offs transparently:** Give each manager a realistic delivery time instead of saying yes to everything and missing deadlines.\n"
+            "- **Look for automation:** Fix the recurring weekly report once it stops blocking urgent work so it doesn't stay a manual fire drill."
+        ),
+    },
+    {
+        "category": "Risk & AML Compliance",
+        "prompt": "An alert rule flags 800 potentially suspicious wire transfers per day, but your compliance team can only manually review 120. How would you use data to reduce false positives without missing real risk?",
+        "rubric": (
+            "- **Measure precision by rule:** Calculate which specific alert triggers produce the lowest SAR/escalation rate.\n"
+            "- **Segment by customer risk tier:** Separate long-tenured, verified payroll/business accounts from newly opened high-risk profiles.\n"
+            "- **Check threshold clustering:** Look for rigid dollar cutoffs creating noise vs. behavioral deviations from a customer's normal baseline.\n"
+            "- **Propose risk-scored triage:** Rank alerts by composite risk score so analysts review highest-risk cases first, and validate changes with a lookback test."
+        ),
+    },
+    {
+        "category": "Retail & Pricing",
+        "prompt": "Total unit sales increased 18% during a promotional campaign, but overall gross profit fell by 7%. How do you explain this and what should the business do next?",
+        "rubric": (
+            "- **Analyze margin vs. volume:** Quantify whether the discount depth wiped out the profit contribution per unit.\n"
+            "- **Check cannibalization:** Did existing customers who would have paid full price just buy at a discount?\n"
+            "- **Segment by SKU and customer type:** Identify which products drove new-customer acquisition vs. pure margin erosion.\n"
+            "- **Recommend adjustments:** Suggest narrower SKU targeting, minimum-spend thresholds, or shorter promo windows."
+        ),
+    },
+    {
+        "category": "SQL & Data Modeling",
+        "prompt": "Your company's `orders` table suddenly doubled in row count overnight after an ETL update, even though total orders placed didn't change. What probably happened and how do you fix it?",
+        "rubric": (
+            "- **Inspect join cardinality:** A recent `LEFT JOIN` or `INNER JOIN` may now be matching a one-to-many table (like order items, refunds, or status logs).\n"
+            "- **Check pipeline idempotency:** Did a retry job append duplicate batches instead of upserting/merging on primary key?\n"
+            "- **Verify with `COUNT(*)` vs. `COUNT(DISTINCT order_id)`:** Isolate which date or source system introduced the duplicates.\n"
+            "- **Prevent recurrence:** Add a primary key constraint, deduplication step (`ROW_NUMBER()`), and automated row-count anomaly alert."
+        ),
+    },
+    {
+        "category": "BI & Visualization",
+        "prompt": "An executive asks you to add 15 new charts and 20 raw-data columns to an already crowded overview dashboard. How do you push back constructively?",
+        "rubric": (
+            "- **Ask what decision it drives:** Clarify which core 3–5 KPIs they check every morning to take action.\n"
+            "- **Use progressive disclosure:** Keep the top-level summary clean and executive-ready, and put granular breakdowns into linked drill-down tabs or scheduled CSV exports.\n"
+            "- **Protect readability & performance:** Explain briefly that overloaded dashboards slow load times and bury critical trends."
+        ),
+    },
+    {
+        "category": "SaaS & Retention",
+        "prompt": "Monthly churn stayed steady at 4%, yet Net Revenue Retention (NRR) dropped from 112% to 98%. What does that tell you?",
+        "rubric": (
+            "- **Recognize the expansion gap:** Flat logo/monthly churn with falling NRR means expansion revenue (upsells/upgrades) slowed or downgrades increased.\n"
+            "- **Segment by customer size/cohort:** Check whether enterprise accounts downgraded seats while small accounts remained unchanged.\n"
+            "- **Inspect pricing & contract renewals:** Look for higher discounting at renewal or lower adoption of add-on modules.\n"
+            "- **Recommend focus:** Shift attention from acquisition alone to expansion triggers and account health monitoring."
+        ),
+    },
+    {
+        "category": "Data Privacy & PII",
+        "prompt": "A sales manager asks you to export a raw CSV containing customer names, emails, phone numbers, and transaction histories to upload into a free third-party AI tool. How do you respond?",
+        "rubric": (
+            "- **Protect PII immediately:** Do not export raw personally identifiable information to unapproved external tools.\n"
+            "- **Explain the risk calmly:** Point out compliance, data breach, and company policy implications.\n"
+            "- **Offer a safe alternative:** Provide anonymized/aggregated data (hashed IDs, summary stats) or help them run the analysis inside approved internal tools."
+        ),
+    },
+    {
+        "category": "Credit Risk & Lending",
+        "prompt": "Loan defaults in your Grade C portfolio jumped from 6% to 11% over the last two quarters, while Grades A and B stayed flat. How do you investigate?",
+        "rubric": (
+            "- **Check underwriting drift:** Did approval criteria, DTI caps, or credit score cutoffs relax for Grade C applicants recently?\n"
+            "- **Segment by loan intent & geography:** Look for spikes in specific purposes (e.g., debt consolidation, small business) or regions facing local layoffs.\n"
+            "- **Verify vintage cohorts:** Compare performance at the same loan age (e.g., 6 months post-origination) rather than blending new and old loans.\n"
+            "- **Check macroeconomic & servicing factors:** Interest rate resets, payment processor failures, or reduced collections staffing."
+        ),
+    },
+    {
+        "category": "Operational Efficiency",
+        "prompt": "Every Monday morning, an analyst spends 4 hours manually copying data from 6 Excel files into a slide deck. How would you propose improving this workflow?",
+        "rubric": (
+            "- **Audit the inputs & rules:** Map out where each file originates, what cleaning steps are applied, and whether the outputs are still actively used.\n"
+            "- **Standardize & automate ingestion:** Consolidate raw files with Power Query, Python (`pandas`), or a scheduled SQL pipeline feeding a database.\n"
+            "- **Replace static slides with a live view:** Build a self-service dashboard (Tableau/Power BI/Streamlit) with automated refresh.\n"
+            "- **Quantify time saved:** Frame the pitch around saving ~200 analyst hours/year and eliminating copy-paste errors."
+        ),
+    },
+    {
+        "category": "Marketing Analytics",
+        "prompt": "Paid search spend doubled last month, and signups went up 25%, but your customer acquisition cost (CAC) spiked sharply. What would you check?",
+        "rubric": (
+            "- **Check diminishing returns & audience saturation:** Doubling budget often bids on broader, lower-intent keywords with higher CPCs.\n"
+            "- **Inspect attribution windows:** Did late-month spend generate signups that haven't converted yet?\n"
+            "- **Compare channel & campaign mix:** Break down by brand vs. non-brand keywords and landing page conversion rates.\n"
+            "- **Check tracking & quality:** Verify UTM tags didn't break and look at lead-to-paid conversion quality, not just raw signups."
+        ),
+    },
+    {
+        "category": "Forecasting & Seasonality",
+        "prompt": "Your store manager says sales dropped 20% from December to January and wants to cut staff immediately. How would you frame the analysis?",
+        "rubric": (
+            "- **Compare Year-over-Year (YoY), not just Month-over-Month (MoM):** Retail almost always dips in January after holiday peaks.\n"
+            "- **Use rolling baselines:** Compare against the last 2–3 Januaries and pre-holiday run rates.\n"
+            "- **Separate controllable vs. seasonal shifts:** Check foot traffic, conversion rate, and average ticket size.\n"
+            "- **Recommend flexible staffing:** Align labor schedules to actual hourly demand curves rather than overreacting to a normal seasonal dip."
+        ),
+    },
+    {
+        "category": "Data Validation",
+        "prompt": "You finished a complex SQL query and the final number looks suspiciously high, even though the query ran with zero syntax errors. What checks do you run before sharing it?",
+        "rubric": (
+            "- **Spot-check individual records:** Pull 5–10 raw sample IDs and trace them manually through every CTE/join.\n"
+            "- **Check row counts at every step:** Compare `COUNT(*)` before and after each join to catch unintended fan-out/duplication.\n"
+            "- **Verify `NULL` and filter logic:** Check `OR` vs. `AND` precedence in `WHERE` clauses and how `COALESCE` or `INNER JOIN` affected totals.\n"
+            "- **Sanity-check against a known benchmark:** Compare totals to an existing Finance report or last month's verified figure."
+        ),
+    },
+    {
+        "category": "Customer Support Analytics",
+        "prompt": "Average ticket resolution time dropped from 24 hours to 8 hours after a new team policy, yet customer satisfaction (CSAT) fell by 15 points. Why might that happen?",
+        "rubric": (
+            "- **Watch for Goodhart's Law:** Agents may be rushing or prematurely closing tickets just to hit a speed KPI.\n"
+            "- **Check ticket reopen rates:** If customers have to submit follow-up tickets because issues weren't actually solved, resolution time looks artificially fast.\n"
+            "- **Inspect First Contact Resolution (FCR):** Did quick canned replies replace thorough troubleshooting?\n"
+            "- **Pair speed with quality:** Recommend balancing handle time with reopen rate and CSAT as guardrail metrics."
+        ),
+    },
+    {
+        "category": "Finance & Variance",
+        "prompt": "Operating expenses came in 14% over budget this quarter. How would you structure a variance report so leadership can actually act on it?",
+        "rubric": (
+            "- **Decompose price vs. volume:** Did unit costs rise (inflation, vendor rate hikes) or did usage/headcount grow beyond plan?\n"
+            "- **Isolate one-time vs. recurring costs:** Separate one-off equipment/legal bills from structural monthly overspend.\n"
+            "- **Rank drivers by dollar impact:** Highlight the top 3–5 line items responsible for 80% of the variance.\n"
+            "- **Flag owners & next actions:** Pair each variance driver with the responsible department and whether it requires a forecast update or cost control."
+        ),
+    },
+    {
+        "category": "Database Design",
+        "prompt": "A colleague stores multiple comma-separated tags inside a single column (`'sql, python, tableau'`) in a production database. Why is this a problem and how would you handle it?",
+        "rubric": (
+            "- **Explain the pain points:** Comma-separated lists make filtering slow (`LIKE '%sql%'`), break indexing, complicate aggregations/joins, and invite typos/casing inconsistencies.\n"
+            "- **Propose normalization:** Create a many-to-many bridge/junction table (`entity_id`, `tag_id`) or, for lightweight Postgres analytics, use a proper `TEXT[]` / `JSONB` column with indexing.\n"
+            "- **Handle the short-term fix:** If you can't change the schema immediately, parse/split the tags cleanly in a staging view or CTE before reporting."
+        ),
+    },
+    {
+        "category": "Communication & Storytelling",
+        "prompt": "You built a great statistical analysis, but during the presentation the VP cuts you off after 2 minutes and says, 'Just tell me what I should do.' How do you adjust?",
+        "rubric": (
+            "- **Lead with the answer (BLUF):** Start with the headline recommendation and expected business impact in the first 30 seconds.\n"
+            "- **Limit methodology upfront:** Save SQL queries, edge cases, and statistical tests for an appendix slide unless asked.\n"
+            "- **Give concrete options:** Frame clear trade-offs (e.g., 'Option A saves $50K with low risk; Option B grows volume 10% but needs 2 extra weeks')."
+        ),
+    },
+    {
+        "category": "Anomaly Detection",
+        "prompt": "Website traffic from a single city jumped 900% overnight with a 99% bounce rate and 1-second session duration. How would you classify and handle this?",
+        "rubric": (
+            "- **Recognize non-human/bot signals:** Sudden geographic spikes with near-100% bounce and zero-second engagement strongly point to scrapers or bot traffic.\n"
+            "- **Inspect technical fingerprints:** Check user-agent strings, IP ranges, referrer URLs, and server logs.\n"
+            "- **Protect KPI integrity:** Exclude confirmed bot traffic from conversion rate and engagement dashboards while keeping raw logs for security review.\n"
+            "- **Loop in engineering/security:** Flag the pattern in case rate limiting or WAF rules are needed."
+        ),
+    },
+    {
+        "category": "Supply Chain & Logistics",
+        "prompt": "On-time delivery rates dropped from 95% to 82% in the Southwest region over the last three weeks. Where do you start digging?",
+        "rubric": (
+            "- **Break down the fulfillment funnel:** Separate order-to-pack time (warehouse delay) from carrier pickup-to-delivery time (transit delay).\n"
+            "- **Segment by carrier, warehouse, and SKU:** Check if one specific carrier hub or oversized product line is driving the drop.\n"
+            "- **Check external disruptions:** Weather events, highway closures, or regional holidays.\n"
+            "- **Quantify SLA impact:** Estimate affected customers and recommend temporary rerouting or realistic delivery-window updates."
+        ),
+    },
+    {
+        "category": "SQL Performance",
+        "prompt": "A daily dashboard query that used to run in 4 seconds now takes 90 seconds to load. What are the first things you investigate?",
+        "rubric": (
+            "- **Check table growth & partition filters:** Is the query scanning full multi-year history instead of filtering on a partitioned date column?\n"
+            "- **Remove `SELECT *` and unnecessary `DISTINCT`:** Pull only needed columns and check for expensive joins or correlated subqueries.\n"
+            "- **Inspect execution plans / indexes:** Verify join keys and `WHERE` filter columns are properly indexed.\n"
+            "- **Consider pre-aggregation:** Materialize heavy daily rollups into a summary table or materialized view instead of recalculating live."
+        ),
+    },
+    {
+        "category": "Audit & Compliance",
+        "prompt": "During a routine data check, you discover a minor reporting error in a compliance report that was already sent to a manager two days ago. What do you do?",
+        "rubric": (
+            "- **Own it quickly and transparently:** Flag the error right away rather than hoping nobody notices.\n"
+            "- **Assess the exact scope & impact:** Identify which rows/metrics changed, the old vs. corrected numbers, and whether any decisions depended on it.\n"
+            "- **Send a clear corrected version:** Attach the updated report with a brief summary of what changed and why.\n"
+            "- **Prevent repeats:** Add a validation check or automated reconciliation step so the same mistake can't slip through again."
+        ),
+    },
+    {
+        "category": "Product Funnel",
+        "prompt": "App downloads doubled after an influencer campaign, but Day-7 active retention dropped by half. What does this mean for the product team?",
+        "rubric": (
+            "- **Diagnose audience-product fit:** High-volume influencer traffic often attracts curious users who don't match the core target persona.\n"
+            "- **Compare cohort behavior:** Separate organic signups from influencer-referred signups to see if the core product broke or if it's purely acquisition mix.\n"
+            "- **Check onboarding friction:** Did the influx overwhelm servers, slow load times, or break a signup step?\n"
+            "- **Optimize for LTV, not installs:** Recommend evaluating future campaigns on Day-7/Day-30 retention and paid conversion rather than top-of-funnel downloads."
+        ),
+    },
+    {
+        "category": "Workforce & Scheduling",
+        "prompt": "Overtime hours at a facility jumped 22% this quarter even though total headcount remained unchanged. How do you investigate?",
+        "rubric": (
+            "- **Check absenteeism & turnover:** High sick leave, open shifts, or mid-quarter resignations force remaining staff to cover extra hours.\n"
+            "- **Analyze demand vs. shift alignment:** Are workloads peaking on days or hours where scheduled staffing is lightest?\n"
+            "- **Look for process bottlenecks:** Did a new policy, system outage, or training requirement slow down shift handoffs?\n"
+            "- **Segment by unit/shift:** Identify whether overtime is concentrated in one specific team or spread evenly across the facility."
+        ),
+    },
+    {
+        "category": "Data Cleaning",
+        "prompt": "You are merging customer lists from two different systems, and names/addresses don't match cleanly (`'Jon Smith'` vs. `'Jonathan Smith'`, `'123 Main St.'` vs. `'123 Main Street'`). How do you avoid creating duplicate records?",
+        "rubric": (
+            "- **Use deterministic keys first:** Match on verified unique identifiers (email, phone, account ID, SSN hash) before relying on names.\n"
+            "- **Normalize text fields:** Lowercase, trim whitespace, strip punctuation, and standardize common abbreviations (`St.` → `Street`).\n"
+            "- **Apply fuzzy matching cautiously:** Use similarity scores (e.g., Levenshtein/Jaro-Winkler) with a high confidence threshold and manually review borderline pairs.\n"
+            "- **Log merge decisions:** Keep a crosswalk table mapping old IDs to the unified master ID for auditability."
+        ),
+    },
+    {
+        "category": "Self-Service & Enablement",
+        "prompt": "Stakeholders keep asking you for simple variations of the same sales report (filtered by region, rep, or quarter). How do you get out of being a 'human query machine'?",
+        "rubric": (
+            "- **Spot the recurring pattern:** Group the last 2 weeks of ad-hoc requests to find the shared dimensions and metrics.\n"
+            "- **Build one parameterized view:** Add clean filters (date range, region, rep, product) inside a single self-service dashboard.\n"
+            "- **Add clear metric definitions:** Include short tooltips/data dictionary notes so users trust the numbers without pinging you.\n"
+            "- **Onboard stakeholders briefly:** Walk the team through it in 5 minutes and gently redirect future basic requests to the live tool."
+        ),
+    },
+]
+
+
+def get_daily_thinking_scenario(drill_date_str: str | None = None) -> dict:
+    if drill_date_str:
+        try:
+            d_obj = datetime.date.fromisoformat(str(drill_date_str)[:10])
+        except Exception:
+            d_obj = datetime.date.today()
+    else:
+        d_obj = datetime.date.today()
+    return THINKING_SCENARIOS[d_obj.toordinal() % len(THINKING_SCENARIOS)]
+
 
 def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
     skills = job.get("matched_skills") or []
@@ -876,18 +1188,27 @@ with tab1:
 with tab2:
     all_drills_res = (
         supabase.table("daily_drills")
-        .select("drill_date, completed")
+        .select("drill_date, completed, thinking_completed")
         .order("drill_date", desc=True)
         .limit(30)
         .execute()
     )
     drills_list = all_drills_res.data or []
-    streak = 0
+
+    sql_streak = 0
     for idx, d in enumerate(drills_list):
         if d.get("completed"):
-            streak += 1
+            sql_streak += 1
         elif idx == 0:
-            # Don't reset the streak to 0 just because today's drill isn't done yet
+            continue
+        else:
+            break
+
+    thinking_streak = 0
+    for idx, d in enumerate(drills_list):
+        if d.get("thinking_completed"):
+            thinking_streak += 1
+        elif idx == 0:
             continue
         else:
             break
@@ -895,11 +1216,13 @@ with tab2:
     drill_res = supabase.table("daily_drills").select("*").order("drill_date", desc=True).limit(1).execute()
     if drill_res.data:
         drill = drill_res.data[0]
-        top_cols = st.columns([2, 1])
+        top_cols = st.columns([2, 1, 1])
         with top_cols[0]:
             st.badge(drill["tool_focus"])
         with top_cols[1]:
-            st.markdown(f"**🔥 Streak: {streak} day{'s' if streak != 1 else ''}**")
+            st.markdown(f"**🔥 SQL: {sql_streak}d**")
+        with top_cols[2]:
+            st.markdown(f"**🧠 Think: {thinking_streak}d**")
 
         st.subheader(drill["scenario_title"])
         st.write(drill["business_question"])
@@ -936,10 +1259,41 @@ with tab2:
             with st.expander("✅ Reference Solution"):
                 st.code(drill["expected_sql"], language="sql")
 
-        done = st.checkbox("Mark today's drill complete", value=drill["completed"])
-        if done != drill["completed"]:
+        done = st.checkbox("Mark today's SQL drill complete", value=bool(drill.get("completed")))
+        if done != bool(drill.get("completed")):
             supabase.table("daily_drills").update({"completed": done}).eq("id", drill["id"]).execute()
             st.rerun()
+
+        st.divider()
+        daily_scenario = get_daily_thinking_scenario(drill.get("drill_date"))
+        thinking_q = drill.get("thinking_prompt") or daily_scenario["prompt"]
+        rubric_text = drill.get("thinking_rubric") or daily_scenario["rubric"]
+
+        st.markdown(f"### 🧠 Daily Analytical Thinking Prompt ({daily_scenario['category']})")
+        st.write(thinking_q)
+
+        saved_thought = drill.get("thinking_answer") or ""
+        user_thought = st.text_area(
+            "How would you handle this?",
+            value=saved_thought,
+            height=130,
+            placeholder="1. Check data quality...\n2. Segment the metric...\n3. Recommend an action...",
+            key=f"thinking_input_{drill['id']}",
+        )
+
+        if st.button("💾 Save Answer & Complete Today's Prompt", use_container_width=True, key=f"save_thinking_{drill['id']}"):
+            supabase.table("daily_drills").update({
+                "thinking_prompt": thinking_q,
+                "thinking_answer": user_thought,
+                "thinking_rubric": rubric_text,
+                "thinking_completed": bool(user_thought.strip()),
+            }).eq("id", drill["id"]).execute()
+            st.rerun()
+
+        if saved_thought.strip() or drill.get("thinking_completed"):
+            st.success(f"✅ Logged! Thinking Streak: {thinking_streak} day{'s' if thinking_streak != 1 else ''}")
+            with st.expander("✅ Compare Against Strong Analyst Framework", expanded=True):
+                st.markdown(rubric_text)
     else:
         st.info("No drill loaded yet for today.")
 
