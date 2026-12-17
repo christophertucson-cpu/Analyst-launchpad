@@ -1113,7 +1113,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     </body>
     </html>
     """
-    components.html(html_code, height=620)
+    components.html(html_code, height=850, scrolling=True)
 
 def run_sqlite_drill(csv_text: str, user_sql: str):
     conn = sqlite3.connect(":memory:")
