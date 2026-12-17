@@ -1,3 +1,4 @@
+import base64
 import csv
 import datetime
 import io
@@ -1064,14 +1065,26 @@ with tab4:
         st.success(f"**Detected Track:** {kit['focus_label']}")
 
         safe_company = re.sub(r"[^A-Za-z0-9]+", "_", target_company or "Tailored").strip("_")
+        pdf_filename = f"Christopher_Tautimez_Cordova_Resume_{safe_company}.pdf"
         pdf_bytes = generate_tailored_resume_pdf(target_title, target_company, kit)
-        st.download_button(
-            label="📥 Download Tailored Resume (ATS PDF)",
-            data=pdf_bytes,
-            file_name=f"Christopher_Tautimez_Cordova_Resume_{safe_company}.pdf",
-            mime="application/pdf",
-            type="primary",
-            use_container_width=True,
+        b64_pdf = base64.b64encode(pdf_bytes).decode("utf-8")
+
+        st.markdown(
+            f"""
+            <div style="display:flex; gap:10px; margin: 10px 0;">
+              <a href="data:application/pdf;base64,{b64_pdf}" download="{pdf_filename}"
+                 style="flex:1; text-align:center; background:#22c55e; color:#052e16; padding:12px;
+                        border-radius:10px; font-weight:700; text-decoration:none;">
+                📥 Save PDF to Files
+              </a>
+              <a href="data:application/pdf;base64,{b64_pdf}" target="_blank" rel="noopener"
+                 style="flex:1; text-align:center; background:#38bdf8; color:#082f49; padding:12px;
+                        border-radius:10px; font-weight:700; text-decoration:none;">
+                👁️ Preview in New Tab ↗
+              </a>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
         if kit["detected_skills"]:
