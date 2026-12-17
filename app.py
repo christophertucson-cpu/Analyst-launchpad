@@ -17,14 +17,30 @@ st.set_page_config(page_title="Analyst Launchpad", page_icon="📊", layout="cen
 st.markdown(
     """
     <style>
-    /* --- 1. Base iOS Dark Canvas & Typography --- */
+    /* --- 1. Base iOS Dark Canvas, Ambient Glow & Typography --- */
     .stApp {
-        background: radial-gradient(circle at 20% 0%, #172033 0%, #090d16 55%, #05070c 100%);
+        background:
+            radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.14) 0%, transparent 42%),
+            radial-gradient(circle at 88% 82%, rgba(34, 197, 94, 0.11) 0%, transparent 45%),
+            radial-gradient(circle at 50% 0%, #172033 0%, #090d16 55%, #05070c 100%) !important;
+        background-attachment: fixed;
         color: #f8fafc;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
     }
 
-    /* --- 2. Natural iPhone Frosted Bubble Buttons & Cards --- */
+    /* --- 2. Hide Streamlit Chrome for Native Full-Screen Feel --- */
+    header[data-testid="stHeader"],
+    footer,
+    #MainMenu {
+        visibility: hidden;
+        height: 0;
+    }
+    .block-container {
+        padding-top: 1.4rem !important;
+        padding-bottom: 6.5rem !important;
+    }
+
+    /* --- 3. Natural iPhone Frosted Bubble Buttons & Cards --- */
     div.stButton > button,
     div.stDownloadButton > button,
     div.stLinkButton > a {
@@ -49,7 +65,7 @@ st.markdown(
     div.stButton > button:active,
     div.stDownloadButton > button:active,
     div.stLinkButton > a:active {
-        transform: scale(0.95, 0.92) !important; /* tactile press squash */
+        transform: scale(0.95, 0.92) !important;
     }
     div.stButton > button[kind="primary"] {
         background: linear-gradient(135deg, rgba(34, 197, 94, 0.92), rgba(16, 185, 129, 0.88)) !important;
@@ -69,24 +85,33 @@ st.markdown(
         overflow: hidden;
     }
 
-    /* --- 3. Tap Pill Glide for Top Tabs --- */
+    /* --- 4. Sticky Bottom iOS Glass Tab Bar with Tap Pill Glide --- */
     div[data-baseweb="tab-list"] {
-        background: rgba(255, 255, 255, 0.07);
-        backdrop-filter: blur(20px) saturate(160%);
-        -webkit-backdrop-filter: blur(20px) saturate(160%);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 999px;
-        padding: 5px;
-        gap: 4px;
-        position: relative;
-        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+        position: fixed !important;
+        bottom: 14px !important;
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        width: calc(100% - 24px) !important;
+        max-width: 440px !important;
+        z-index: 9999 !important;
+        background: rgba(15, 23, 42, 0.72) !important;
+        backdrop-filter: blur(24px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        border-radius: 999px !important;
+        padding: 5px !important;
+        gap: 4px !important;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+        justify-content: space-between !important;
     }
     button[data-baseweb="tab"] {
+        flex: 1 1 0 !important;
         border-radius: 999px !important;
-        padding: 8px 14px !important;
+        padding: 9px 6px !important;
         color: #94a3b8 !important;
         font-weight: 600 !important;
-        font-size: 13.5px !important;
+        font-size: 12px !important;
+        white-space: nowrap !important;
         border: none !important;
         background: transparent !important;
         transition: color 0.25s ease,
@@ -102,13 +127,21 @@ st.markdown(
         color: #ffffff !important;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
     }
-    /* Hide Streamlit's default flat underline bar */
     div[data-baseweb="tab-highlight"],
     div[data-baseweb="tab-border"] {
         display: none !important;
     }
 
-    /* --- 4. Toggle Squash Pill (Tab 2 SQL / Python & Location Radios) --- */
+    /* --- 5. Smooth Slide-Up Fade on Tab Panels --- */
+    div[data-baseweb="tab-panel"] {
+        animation: iosTabIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes iosTabIn {
+        from { opacity: 0; transform: translateY(8px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* --- 6. Toggle Squash Pill (Tab 2 SQL / Python & Location Radios) --- */
     div[data-testid="stRadio"] > div[role="radiogroup"] {
         display: inline-flex;
         background: rgba(255, 255, 255, 0.07);
@@ -129,15 +162,12 @@ st.markdown(
                     transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
                     box-shadow 0.25s ease;
     }
-    /* Hide the default circular radio dot */
     div[data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
         display: none;
     }
-    /* Springy squash when tapping */
     div[data-testid="stRadio"] label[data-baseweb="radio"]:active {
         transform: scaleX(1.08) scaleY(0.84) !important;
     }
-    /* Active selected pill highlight */
     div[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {
         background: rgba(56, 189, 248, 0.24);
         box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.28);
@@ -154,12 +184,48 @@ st.markdown(
         100% { transform: scaleX(1) scaleY(1); }
     }
 
-    /* --- 5. Frosted Inputs & Textareas --- */
+    /* --- 7. iOS Health-Style Glass Metric Cards (Tab 3) --- */
+    div[data-testid="stMetric"] {
+        background: rgba(255, 255, 255, 0.06);
+        backdrop-filter: blur(18px) saturate(150%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 20px;
+        padding: 14px 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        text-align: center;
+    }
+    div[data-testid="stMetricLabel"] p {
+        color: #94a3b8 !important;
+        font-size: 12px !important;
+        font-weight: 600 !important;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #ffffff !important;
+        font-weight: 700 !important;
+    }
+
+    /* --- 8. Frosted Inputs, Focus Rings & Minimal Scrollbars --- */
     input, textarea, div[data-baseweb="select"] > div {
         border-radius: 16px !important;
         background: rgba(255, 255, 255, 0.06) !important;
         border: 1px solid rgba(255, 255, 255, 0.12) !important;
         color: #f8fafc !important;
+    }
+    input:focus, textarea:focus {
+        border-color: rgba(56, 189, 248, 0.65) !important;
+        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18) !important;
+        outline: none !important;
+    }
+    ::-webkit-scrollbar {
+        width: 5px;
+        height: 5px;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
     }
     </style>
     """,
@@ -1002,6 +1068,14 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
         position: relative;
       }}
       .card.dragging {{ transition: none; }}
+      .card.fit-high {{
+        border-color: rgba(52, 211, 153, 0.55);
+        box-shadow: 0 16px 36px rgba(0,0,0,0.48), 0 0 28px rgba(16, 185, 129, 0.22);
+      }}
+      .card.fit-mid {{
+        border-color: rgba(56, 189, 248, 0.45);
+        box-shadow: 0 16px 36px rgba(0,0,0,0.48), 0 0 24px rgba(56, 189, 248, 0.16);
+      }}
       .badge-row {{ display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }}
       .badge {{
         background: rgba(56, 189, 248, 0.15);
@@ -1122,6 +1196,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
 
           const flagBadges = flags.map(f => `<span class="badge red">⚠️ ${{f}}</span>`).join("");
           const skillsText = skills.length ? `Matched Stack: ${{skills.join(" • ")}}` : "Core Analyst Match";
+          const fitClass = matchPct >= 85 ? "fit-high" : (matchPct >= 70 ? "fit-mid" : "");
 
           if (detailMode) {{
             const clSection = showCoverLetter
@@ -1130,7 +1205,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
               : `<button class="action-btn purple" onclick="toggleCL()">✍️ Draft Tailored Cover Letter</button>`;
 
             root.innerHTML = `
-              <div class="card" id="card">
+              <div class="card ${{fitClass}}" id="card">
                 <div class="stamp nope" id="stamp-nope">PASS</div>
                 <div>
                   <div class="badge-row">
@@ -1158,7 +1233,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
           }}
 
           root.innerHTML = `
-            <div class="card" id="card">
+            <div class="card ${{fitClass}}" id="card">
               <div class="stamp nope" id="stamp-nope">PASS</div>
               <div class="stamp apply" id="stamp-apply">DETAILS</div>
               <div>
@@ -1683,7 +1758,7 @@ with tab3:
                         st.rerun()
                     except Exception as e:
                         st.error(f"Supabase error: {e}")
-    
+
     if not applied_jobs:
         st.info("Jobs you swipe right on and mark as applied will appear here.")
     else:
