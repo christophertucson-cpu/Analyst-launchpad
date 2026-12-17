@@ -4,6 +4,7 @@ import csv
 import datetime
 import io
 import json
+import os
 import re
 import sqlite3
 from fpdf import FPDF
@@ -905,155 +906,153 @@ def sanitize_pdf_text(text: str) -> str:
         text = text.replace(k, v)
     return text.encode("latin-1", "replace").decode("latin-1")
 
+
+def _draw_coral_teal_header(pdf: FPDF, title: str):
+    """Shared top banner matching the coral-red & deep-teal duo."""
+    CORAL = (232, 93, 63)     # #E85D3F
+    TEAL = (19, 78, 94)       # #134E5E
+    MUTED = (71, 85, 105)     # #475569
+
+    pdf.set_fill_color(*CORAL)
+    pdf.rect(0, 0, pdf.w, 3.2, "F")
+    pdf.set_fill_color(*TEAL)
+    pdf.rect(0, 3.2, pdf.w, 1.8, "F")
+
+    pdf.set_xy(14, 10)
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.set_text_color(*TEAL)
+    pdf.cell(pdf.w - 28, 8, "CHRISTOPHER TAUTIMEZ CORDOVA", ln=True)
+
+    pdf.set_x(14)
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.set_text_color(*CORAL)
+    pdf.cell(pdf.w - 28, 5, sanitize_pdf_text(f"{title.upper()}  |  ANALYTICS & BI SPECIALIST"), ln=True)
+
+    pdf.set_x(14)
+    pdf.set_font("Helvetica", "", 8.2)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(
+        pdf.w - 28,
+        4.5,
+        sanitize_pdf_text(
+            "Tucson, AZ  •  (520) 475-8221  •  christophertucson@gmail.com  •  linkedin.com/in/christopher-tautimez  •  kaggle.com/christophertautimez"
+        ),
+        ln=True,
+    )
+
+    y = pdf.get_y() + 2
+    pdf.set_draw_color(*CORAL)
+    pdf.set_line_width(0.45)
+    pdf.line(14, y, pdf.w - 14, y)
+    return y + 4
+
+
 def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf = FPDF(format="Letter")
     pdf.set_auto_page_break(auto=False)
     pdf.add_page()
 
-    # Palette (Enhancv-inspired clean slate + electric blue)
-    NAVY = (15, 23, 42)
-    ACCENT = (14, 116, 144)
-    MUTED = (100, 116, 139)
+    CORAL = (232, 93, 63)
+    CORAL_SOFT = (254, 240, 236)
+    TEAL = (19, 78, 94)
     BODY = (30, 41, 59)
-    SIDEBAR_BG = (241, 245, 249)
-    LINE = (203, 213, 225)
+    MUTED = (100, 116, 139)
+    SIDEBAR_BG = (244, 246, 248)
+    LINE = (226, 232, 240)
 
-    # Full-height soft sidebar background (Left Column)
-    sidebar_w = 72
-    main_x = sidebar_w + 8
-    main_w = pdf.w - main_x - 12
+    content_top = _draw_coral_teal_header(pdf, title)
+
+    sidebar_w = 64
+    main_x = sidebar_w + 10
+    main_w = pdf.w - main_x - 14
 
     pdf.set_fill_color(*SIDEBAR_BG)
-    pdf.rect(0, 0, sidebar_w, pdf.h, "F")
-
-    # Top accent bar
-    pdf.set_fill_color(*ACCENT)
-    pdf.rect(0, 0, pdf.w, 4, "F")
+    pdf.rect(12, content_top - 1, sidebar_w - 8, pdf.h - content_top - 8, "F")
 
     # ---------------- LEFT SIDEBAR ----------------
-    sx = 10
-    sw = sidebar_w - 18
+    sx = 16
+    sw = sidebar_w - 16
+    pdf.set_y(content_top + 3)
 
     def side_header(label: str):
-        pdf.set_xy(sx, pdf.get_y())
-        pdf.set_font("Helvetica", "B", 8.8)
-        pdf.set_text_color(*ACCENT)
-        pdf.cell(sw, 5, label, ln=True)
-        y = pdf.get_y()
-        pdf.set_draw_color(*ACCENT)
-        pdf.set_line_width(0.4)
-        pdf.line(sx, y, sx + sw, y)
-        pdf.ln(2.5)
-        pdf.set_text_color(*BODY)
-
-    # Stacked Name
-    pdf.set_xy(sx, 12)
-    pdf.set_font("Helvetica", "B", 16.5)
-    pdf.set_text_color(*NAVY)
-    pdf.multi_cell(sw, 6.2, "CHRISTOPHER\nTAUTIMEZ\nCORDOVA")
-    pdf.ln(1.5)
-
-    # Role Tagline
-    pdf.set_x(sx)
-    pdf.set_font("Helvetica", "B", 8.2)
-    pdf.set_text_color(*ACCENT)
-    pdf.multi_cell(sw, 4.0, sanitize_pdf_text(f"{title}\nData Visualization | SQL"))
-    pdf.ln(3)
-
-    # Contact Info
-    pdf.set_font("Helvetica", "", 7.8)
-    pdf.set_text_color(*BODY)
-    for line in [
-        "Tucson, Arizona",
-        "+1 (520) 475-8221",
-        "christophertucson@gmail.com",
-        "linkedin.com/in/christopher-tautimez",
-        "kaggle.com/christophertautimez",
-    ]:
         pdf.set_x(sx)
-        pdf.multi_cell(sw, 3.8, sanitize_pdf_text(line))
-    pdf.ln(4.5)
+        pdf.set_font("Helvetica", "B", 8.8)
+        pdf.set_text_color(*TEAL)
+        pdf.cell(sw, 5, label, ln=True)
+        pdf.ln(0.8)
 
-    # EDUCATION
     side_header("EDUCATION")
     pdf.set_x(sx)
-    pdf.set_font("Helvetica", "B", 8.4)
-    pdf.set_text_color(*NAVY)
-    pdf.multi_cell(sw, 3.9, "Google Data Analytics\nCertificate")
+    pdf.set_font("Helvetica", "B", 8.2)
+    pdf.set_text_color(*BODY)
+    pdf.multi_cell(sw, 3.8, "Google Data Analytics\nCertificate")
     pdf.set_x(sx)
     pdf.set_font("Helvetica", "", 7.8)
     pdf.set_text_color(*MUTED)
-    pdf.multi_cell(sw, 3.8, "Coursera\n08/2026 - 12/2026")
-    pdf.ln(4.5)
+    pdf.cell(sw, 3.8, sanitize_pdf_text("Coursera  •  2026"), ln=True)
+    pdf.ln(4)
 
-    # TECHNICAL SKILLS
-    side_header("SKILLS")
-    matched_str = ", ".join(kit["detected_skills"][:6]) if kit["detected_skills"] else "SQL, Python, Tableau, Excel"
-    skill_groups = [
-        ("Matched Stack", matched_str),
-        ("Databases", "BigQuery, MySQL, PostgreSQL, SQLite"),
-        ("Code & ETL", "Python (pandas, NumPy), REST APIs, GitHub Actions"),
-        ("BI & QA", "Tableau, Excel, Google Sheets, Data QA, PII Privacy"),
+    side_header("TECHNICAL SKILLS")
+    raw_skills = kit["detected_skills"][:7] if kit["detected_skills"] else [
+        "SQL (BigQuery, MySQL)",
+        "Python (pandas, NumPy)",
+        "Tableau",
+        "Excel / Sheets",
+        "ETL Pipelines",
+        "Data QA & Privacy",
+        "KPI Dashboards",
     ]
-    for grp, items in skill_groups:
-        pdf.set_x(sx)
-        pdf.set_font("Helvetica", "B", 7.8)
-        pdf.set_text_color(*NAVY)
-        pdf.cell(sw, 3.7, grp, ln=True)
-        pdf.set_x(sx)
-        pdf.set_font("Helvetica", "", 7.6)
-        pdf.set_text_color(*BODY)
-        pdf.multi_cell(sw, 3.5, sanitize_pdf_text(items))
-        pdf.ln(1.8)
-    pdf.ln(2.5)
+    for skill in raw_skills:
+        y = pdf.get_y()
+        pdf.set_fill_color(*CORAL_SOFT)
+        pdf.set_draw_color(*CORAL)
+        pdf.set_line_width(0.25)
+        pdf.rect(sx, y, sw, 5.2, "DF")
+        pdf.set_xy(sx + 2, y + 0.7)
+        pdf.set_font("Helvetica", "B", 7.3)
+        pdf.set_text_color(*CORAL)
+        pdf.cell(sw - 4, 3.8, sanitize_pdf_text(skill), ln=True)
+        pdf.ln(1.3)
+    pdf.ln(3.5)
 
-    # LANGUAGES
     side_header("LANGUAGES")
     for lang, lvl in [("English", "Native"), ("Spanish", "Native")]:
         pdf.set_x(sx)
         pdf.set_font("Helvetica", "B", 8.0)
-        pdf.set_text_color(*NAVY)
-        pdf.cell(20, 4.0, lang)
+        pdf.set_text_color(*BODY)
+        pdf.cell(18, 3.9, lang)
         pdf.set_font("Helvetica", "", 7.8)
         pdf.set_text_color(*MUTED)
-        pdf.cell(sw - 20, 4.0, f"|  {lvl}", ln=True)
+        pdf.cell(sw - 18, 3.9, f"({lvl})", ln=True)
     pdf.ln(4)
 
-    # TRAINING / COURSES
-    side_header("TRAINING / COURSES")
-    for course in [
-        "Google Data Analytics Professional Certificate (Coursera, 2026)",
-        "Tableau Desktop Specialist Coursework (2026)",
-    ]:
-        pdf.set_x(sx)
-        pdf.set_font("Helvetica", "", 7.7)
-        pdf.set_text_color(*BODY)
-        pdf.multi_cell(sw, 3.7, sanitize_pdf_text(f"- {course}"))
-        pdf.ln(1)
+    side_header("TRAINING")
+    pdf.set_x(sx)
+    pdf.set_font("Helvetica", "", 7.8)
+    pdf.set_text_color(*BODY)
+    pdf.multi_cell(sw, 3.8, "Tableau Desktop Specialist\nCoursework (2026)")
 
     # ---------------- RIGHT MAIN COLUMN ----------------
-    pdf.set_xy(main_x, 14)
+    pdf.set_y(content_top + 3)
 
     def main_header(label: str):
         pdf.set_x(main_x)
-        pdf.set_font("Helvetica", "B", 9.6)
-        pdf.set_text_color(*NAVY)
-        pdf.cell(main_w, 5.2, label, ln=True)
+        pdf.set_font("Helvetica", "B", 9.4)
+        pdf.set_text_color(*TEAL)
+        pdf.cell(main_w, 5, label, ln=True)
         y = pdf.get_y()
         pdf.set_draw_color(*LINE)
         pdf.set_line_width(0.35)
         pdf.line(main_x, y, main_x + main_w, y)
-        pdf.ln(2.5)
-        pdf.set_text_color(*BODY)
+        pdf.ln(2.2)
 
-    # SUMMARY
     main_header("SUMMARY")
     pdf.set_x(main_x)
     pdf.set_font("Helvetica", "", 8.6)
+    pdf.set_text_color(*BODY)
     pdf.multi_cell(main_w, 4.1, sanitize_pdf_text(kit["summary"]))
     pdf.ln(4)
 
-    # PROJECTS (Tailored from Analyst Launchpad's bullet matcher)
     main_header("PROJECTS")
     project_bullets: dict[str, list[str]] = {}
     for b in kit["top_bullets"]:
@@ -1062,14 +1061,14 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
         project_bullets.setdefault(b["project"], []).append(b["bullet"])
 
     fallback_projects = {
-        "Automated Job & Market Data Pipeline (Analyst Launchpad)": [
-            "Engineered an end-to-end automated ETL pipeline using Python, GitHub Actions, and PostgreSQL (Supabase) to ingest, clean, and normalize daily market records from 10+ REST APIs and RSS feeds."
+        "Automated ETL Pipeline (Analyst Launchpad)": [
+            "Engineered Python + GitHub Actions pipeline to ingest, clean, and deduplicate daily job market data into PostgreSQL."
         ],
-        "Chicago Divvy Bikeshare Behavioral Analysis": [
-            "Cleaned, deduplicated, and merged 12 months of trip data (4.68M+ rides) in Google Sheets and BigQuery SQL, identifying a 51% longer trip duration and 86% weekend surge among casual riders."
+        "Chicago Bikeshare Behavioral Analysis": [
+            "Cleaned 4.68M+ ride records in BigQuery; identified 51% longer casual trip durations and 86% weekend surges."
         ],
-        "Credit Risk & Loan Default Exploratory Analysis": [
-            "Queried borrower loan records in BigQuery to evaluate default rates by credit grade and DTI brackets, building an interactive Tableau dashboard to visualize risk exposure."
+        "Credit Risk & Default Analysis": [
+            "Queried borrower cohorts in BigQuery; built Tableau risk exposure dashboards."
         ],
     }
     for proj_name, bullets in fallback_projects.items():
@@ -1078,64 +1077,98 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
 
     for proj_name, bullets in list(project_bullets.items())[:3]:
         pdf.set_x(main_x)
-        pdf.set_font("Helvetica", "B", 9.0)
-        pdf.set_text_color(*ACCENT)
-        pdf.multi_cell(main_w, 4.3, sanitize_pdf_text(proj_name))
-        pdf.set_font("Helvetica", "", 8.3)
+        pdf.set_font("Helvetica", "B", 8.9)
         pdf.set_text_color(*BODY)
+        pdf.cell(main_w, 4.2, sanitize_pdf_text(proj_name), ln=True)
+        pdf.set_font("Helvetica", "", 8.2)
         for blt in bullets[:2]:
-            pdf.set_x(main_x + 2)
-            pdf.multi_cell(main_w - 2, 3.85, sanitize_pdf_text(f"- {blt}"))
-        pdf.ln(2.2)
+            pdf.set_x(main_x + 1.5)
+            pdf.set_text_color(*CORAL)
+            pdf.cell(3, 3.8, "-")
+            pdf.set_text_color(*BODY)
+            pdf.multi_cell(main_w - 4.5, 3.8, sanitize_pdf_text(blt))
+        pdf.ln(2.0)
     pdf.ln(1.5)
 
-    # EXPERIENCE
     main_header("EXPERIENCE")
     experiences = [
         (
-            "Correctional Officer",
-            "CoreCivic  |  Eloy, AZ",
+            "Correctional Officer - CoreCivic",
             "08/2025 - Present",
             [
-                "Conduct daily operational audits, headcounts, and facility inspections with 100% documentation accuracy to maintain institutional safety and regulatory compliance.",
-                "Analyze behavioral patterns and environmental trends to proactively mitigate risks and prevent operational disruptions.",
-                "Author detailed, objective incident and compliance logs safeguarding PII under strict deadlines for administrative review.",
+                "Conduct daily operational audits, headcounts, and compliance inspections with 100% accuracy.",
+                "Analyze behavioral patterns and author objective incident logs safeguarding PII under strict deadlines.",
             ],
         ),
         (
-            "Line Cook & Kitchen Operations",
-            "Various Restaurants  |  Tucson, AZ",
+            "Line Cook - Various Restaurants",
             "08/2020 - 07/2025",
             [
-                "Tracked daily prep levels, ingredient rotation (FIFO), and portion standards to minimize food waste and protect kitchen profit margins.",
-                "Optimized station workflow and ticket execution times during peak service rushes without sacrificing quality or safety standards.",
-                "Monitored supply inventory and communicated par-level shortages early to prevent bottlenecks during high-volume shifts.",
+                "Tracked daily prep par levels, FIFO inventory, and portion standards to minimize waste and protect margins.",
+                "Optimized station workflow and ticket execution times during peak high-volume shifts.",
             ],
         ),
     ]
-    for role, meta, dates, exp_bullets in experiences:
+    for role, dates, exp_bullets in experiences:
         pdf.set_x(main_x)
-        pdf.set_font("Helvetica", "B", 9.2)
-        pdf.set_text_color(*NAVY)
-        pdf.cell(main_w - 30, 4.3, sanitize_pdf_text(role))
-        pdf.set_font("Helvetica", "", 7.8)
-        pdf.set_text_color(*MUTED)
-        pdf.cell(30, 4.3, dates, ln=True, align="R")
-
-        pdf.set_x(main_x)
-        pdf.set_font("Helvetica", "I", 8.2)
-        pdf.set_text_color(*ACCENT)
-        pdf.cell(main_w, 3.9, sanitize_pdf_text(meta), ln=True)
-        pdf.ln(0.6)
-
-        pdf.set_font("Helvetica", "", 8.3)
+        pdf.set_font("Helvetica", "B", 8.9)
         pdf.set_text_color(*BODY)
+        pdf.cell(main_w - 30, 4.2, sanitize_pdf_text(role))
+        pdf.set_font("Helvetica", "B", 8.0)
+        pdf.set_text_color(*CORAL)
+        pdf.cell(30, 4.2, dates, ln=True, align="R")
+
+        pdf.set_font("Helvetica", "", 8.2)
         for blt in exp_bullets:
-            pdf.set_x(main_x + 2)
-            pdf.multi_cell(main_w - 2, 3.85, sanitize_pdf_text(f"- {blt}"))
+            pdf.set_x(main_x + 1.5)
+            pdf.set_text_color(*CORAL)
+            pdf.cell(3, 3.8, "-")
+            pdf.set_text_color(*BODY)
+            pdf.multi_cell(main_w - 4.5, 3.8, sanitize_pdf_text(blt))
         pdf.ln(2.5)
 
     return bytes(pdf.output())
+
+
+def generate_cover_letter_pdf(job: dict) -> bytes:
+    """Matching coral-red & deep-teal Cover Letter PDF with optional signature.png."""
+    pdf = FPDF(format="Letter")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    title = job.get("title") or "Data Analyst"
+    BODY = (30, 41, 59)
+
+    content_top = _draw_coral_teal_header(pdf, title)
+    pdf.set_y(content_top + 6)
+    pdf.set_x(18)
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.set_text_color(*BODY)
+
+    full_cl = generate_cover_letter(job)
+    parts = full_cl.split("\n\n", 1)
+    body_text = parts[1] if len(parts) > 1 else full_cl
+    body_text = body_text.replace("Christopher Tautimez Cordova", "").strip()
+
+    for para in body_text.split("\n\n"):
+        pdf.set_x(18)
+        pdf.multi_cell(pdf.w - 36, 4.6, sanitize_pdf_text(para))
+        pdf.ln(3.5)
+
+    sig_path = "signature.png"
+    if os.path.exists(sig_path):
+        pdf.ln(1)
+        pdf.image(sig_path, x=18, w=42)
+        pdf.ln(1)
+    else:
+        pdf.ln(6)
+
+    pdf.set_x(18)
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.cell(pdf.w - 36, 4.5, "Christopher Tautimez Cordova", ln=True)
+
+    return bytes(pdf.output())
+
 
 def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     enriched_jobs = []
@@ -2043,6 +2076,19 @@ with tab4:
             </div>
             """,
             unsafe_allow_html=True,
+        )
+
+        cl_pdf_bytes = generate_cover_letter_pdf({
+            "title": target_title,
+            "company": target_company,
+            "description": target_jd,
+        })
+        st.download_button(
+            "✉️ Download Matching Cover Letter PDF",
+            data=cl_pdf_bytes,
+            file_name=f"Christopher_Tautimez_Cordova_Cover_Letter_{safe_company}.pdf",
+            mime="application/pdf",
+            use_container_width=True,
         )
 
         if kit["detected_skills"]:
