@@ -1,4 +1,5 @@
 import base64
+from collections import Counter
 import csv
 import datetime
 import io
@@ -402,6 +403,49 @@ THINKING_SCENARIOS = [
     },
 ]
 
+PANDAS_DRILLS = [
+    {
+        "topic": "Filtering & Aggregation",
+        "title": "High-Value Completed Orders",
+        "question": "Filter `df` to rows where `status == 'Completed'`, then compute total `amount` per `customer_id`, sorted descending.",
+        "starter": "import pandas as pd\n# df is pre-loaded\nresult = df[df['status'] == 'Completed'].groupby('customer_id')['amount'].sum()\nprint(result.sort_values(ascending=False))",
+        "solution": "result = (\n    df[df['status'] == 'Completed']\n    .groupby('customer_id', as_index=False)['amount'].sum()\n    .sort_values('amount', ascending=False)\n)\nprint(result)",
+        "csv": "order_id,customer_id,status,amount\n1,C1,Completed,150\n2,C1,Completed,50\n3,C2,Cancelled,300\n4,C3,Completed,200\n5,C4,Completed,100",
+    },
+    {
+        "topic": "Null Handling",
+        "title": "Clean Missing Discounts",
+        "question": "Fill missing values in the `discount` column with `0`, then create a new column `net_price = price - discount`.",
+        "starter": "df['discount'] = df['discount'].fillna(0)\n# Add net_price column below\nprint(df)",
+        "solution": "df['discount'] = pd.to_numeric(df['discount'], errors='coerce').fillna(0)\ndf['net_price'] = df['price'] - df['discount']\nprint(df)",
+        "csv": "item,price,discount\nShirt,40,\nJacket,120,20\nHat,25,\nShoes,90,15",
+    },
+    {
+        "topic": "Deduplication",
+        "title": "Keep Latest Order Status",
+        "question": "Sort `df` by `updated_at` descending and drop duplicate `order_id` rows so only the latest status remains.",
+        "starter": "df_latest = df.sort_values('updated_at', ascending=False)\n# Drop duplicates on order_id\nprint(df_latest)",
+        "solution": "df_latest = (\n    df.sort_values('updated_at', ascending=False)\n    .drop_duplicates(subset=['order_id'], keep='first')\n)\nprint(df_latest)",
+        "csv": "order_id,status,updated_at\n10,Pending,2026-12-01\n10,Shipped,2026-12-02\n11,Pending,2026-12-01\n11,Cancelled,2026-12-03",
+    },
+    {
+        "topic": "AML / Fraud Velocity",
+        "title": "Flag Rapid Small Transfers",
+        "question": "Filter to `amount < 500`, group by `account_id` and `tx_date`, and show accounts with 3 or more small transfers on the same day.",
+        "starter": "small = df[df['amount'] < 500]\ncounts = small.groupby(['account_id', 'tx_date']).size().reset_index(name='tx_count')\nprint(counts[counts['tx_count'] >= 3])",
+        "solution": "small = df[df['amount'] < 500]\nflagged = (\n    small.groupby(['account_id', 'tx_date'], as_index=False)\n    .agg(tx_count=('amount', 'count'), total_amt=('amount', 'sum'))\n    .query('tx_count >= 3')\n)\nprint(flagged)",
+        "csv": "tx_id,account_id,tx_date,amount\n1,A1,2026-12-01,450\n2,A1,2026-12-01,490\n3,A1,2026-12-01,400\n4,A2,2026-12-01,1200\n5,A2,2026-12-01,300",
+    },
+    {
+        "topic": "Credit Risk",
+        "title": "Default Rate by Loan Grade",
+        "question": "Calculate the percentage default rate (`defaulted.mean() * 100`) grouped by `grade`, rounded to 1 decimal place.",
+        "starter": "rates = df.groupby('grade')['defaulted'].mean() * 100\nprint(rates.round(1))",
+        "solution": "rates = (\n    df.groupby('grade', as_index=False)['defaulted'].mean()\n    .assign(default_rate_pct=lambda d: (d['defaulted'] * 100).round(1))\n)\nprint(rates[['grade', 'default_rate_pct']])",
+        "csv": "loan_id,grade,defaulted\n1,A,0\n2,A,0\n3,B,1\n4,B,0\n5,C,1\n6,C,1\n7,C,0",
+    },
+]
+
 
 def get_daily_thinking_scenario(drill_date_str: str | None = None) -> dict:
     if drill_date_str:
@@ -501,6 +545,21 @@ Having earned my Google Data Analytics Certificate while balancing 12- to 16-hou
 Sincerely,
 
 Christopher Tautimez Cordova"""
+
+
+def generate_followup_message(job: dict, days_ago: int) -> str:
+    title = job.get("title") or "Junior Data Analyst"
+    company = job.get("company") or "your team"
+    return (
+        f"Hi Hiring Team,\n\n"
+        f"I hope your week is going well! I applied for the {title} position at {company} about {days_ago} days ago "
+        f"and wanted to briefly follow up to reiterate my strong interest.\n\n"
+        f"I'm particularly excited about bringing my hands-on SQL, Python (pandas), Tableau, and automated data-pipeline "
+        f"experience to {company}. Please let me know if there is any additional information or portfolio work I can share.\n\n"
+        f"Best regards,\n"
+        f"Christopher Tautimez Cordova\n"
+        f"(520) 475-8221 | christophertucson@gmail.com"
+    )
 
 
 def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
@@ -1102,6 +1161,39 @@ def run_sqlite_drill(csv_text: str, user_sql: str):
     return [dict(zip(result_cols, r)) for r in result_rows]
 
 
+def compare_sql_results(csv_text: str, user_sql: str, expected_sql: str) -> tuple[bool, str]:
+    user_rows = run_sqlite_drill(csv_text, user_sql)
+    exp_rows = run_sqlite_drill(csv_text, expected_sql)
+
+    if len(user_rows) != len(exp_rows):
+        return False, f"Row count mismatch: your query returned **{len(user_rows)}** rows, expected **{len(exp_rows)}**."
+
+    if not user_rows and not exp_rows:
+        return True, "Exact match (0 rows returned)."
+
+    def normalize_rows(rows: list[dict]) -> list[tuple]:
+        norm = []
+        for r in rows:
+            vals = []
+            for v in r.values():
+                if isinstance(v, float):
+                    vals.append(round(v, 2))
+                elif v is None:
+                    vals.append("")
+                else:
+                    vals.append(str(v).strip())
+            norm.append(tuple(vals))
+        return sorted(norm)
+
+    if normalize_rows(user_rows) == normalize_rows(exp_rows):
+        return True, f"✅ Exact match! All **{len(exp_rows)}** rows match the expected output."
+
+    return False, (
+        f"Values don't match yet. Expected {len(exp_rows)} row(s) with columns "
+        f"`{list(exp_rows[0].keys())}`."
+    )
+
+
 st.title("📊 Analyst Launchpad")
 tab1, tab2, tab3, tab4 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅ Applied", "🎯 Tailor & Prep"])
 
@@ -1189,10 +1281,10 @@ with tab2:
     today_iso = datetime.date.today().isoformat()
     all_drills_res = (
         supabase.table("daily_drills")
-        .select("drill_date, completed, thinking_completed")
+        .select("*")
         .lte("drill_date", today_iso)
         .order("drill_date", desc=True)
-        .limit(30)
+        .limit(60)
         .execute()
     )
     drills_list = all_drills_res.data or []
@@ -1215,16 +1307,59 @@ with tab2:
         else:
             break
 
-    drill_res = (
-        supabase.table("daily_drills")
-        .select("*")
-        .lte("drill_date", today_iso)
-        .order("drill_date", desc=True)
-        .limit(1)
-        .execute()
+    track_mode = st.radio(
+        "Practice Track",
+        ["SQL + Thinking", "Python / pandas"],
+        horizontal=True,
+        key="drill_track_mode",
     )
-    if drill_res.data:
-        drill = drill_res.data[0]
+
+    if track_mode == "Python / pandas":
+        pd_idx = datetime.date.today().toordinal() % len(PANDAS_DRILLS)
+        pd_pick = st.selectbox(
+            "Select Python / pandas Drill",
+            range(len(PANDAS_DRILLS)),
+            index=pd_idx,
+            format_func=lambda i: f"{'📅 Today: ' if i == pd_idx else ''}{PANDAS_DRILLS[i]['title']} ({PANDAS_DRILLS[i]['topic']})",
+        )
+        pd_drill = PANDAS_DRILLS[pd_pick]
+        st.badge(f"Python • {pd_drill['topic']}")
+        st.subheader(pd_drill["title"])
+        st.write(pd_drill["question"])
+
+        with st.expander("📋 Preview `df` DataFrame & Download CSV", expanded=True):
+            pd_rows = list(csv.DictReader(io.StringIO(pd_drill["csv"].strip())))
+            st.dataframe(pd_rows, use_container_width=True, hide_index=True)
+            st.download_button(
+                "📥 Download Practice CSV",
+                data=pd_drill["csv"],
+                file_name=f"pandas_{pd_drill['title'].lower().replace(' ', '_')}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+
+        st.text_area(
+            "Write your pandas solution (use Google Colab or local Python to execute if needed):",
+            value=pd_drill["starter"],
+            height=140,
+            key=f"pd_code_{pd_pick}",
+        )
+        with st.expander("✅ Reference pandas Solution"):
+            st.code(pd_drill["solution"], language="python")
+    elif drills_list:
+        drill_labels = [
+            f"{'📅 Today' if idx == 0 else d['drill_date']} — {d['scenario_title']} {'✅' if d.get('completed') else ''}"
+            for idx, d in enumerate(drills_list)
+        ]
+        selected_idx = st.selectbox(
+            "📚 Drill Date / Past Archive",
+            range(len(drills_list)),
+            index=0,
+            format_func=lambda i: drill_labels[i],
+            key="archive_drill_selector",
+        )
+        drill = drills_list[selected_idx]
+
         top_cols = st.columns([2, 1, 1])
         with top_cols[0]:
             st.badge(drill["tool_focus"])
@@ -1250,14 +1385,42 @@ with tab2:
 
             st.markdown("**💻 Live SQL Sandbox (`table: drill_data`)**")
             default_query = "SELECT *\nFROM drill_data\nLIMIT 10;"
-            user_sql = st.text_area("Write your SQL query:", value=default_query, height=130, key="sql_sandbox")
-            if st.button("▶️ Run Query", type="primary", use_container_width=True):
+            user_sql = st.text_area(
+                "Write your SQL query:",
+                value=default_query,
+                height=130,
+                key=f"sql_sandbox_{drill['id']}",
+            )
+            btn_c1, btn_c2 = st.columns(2)
+            with btn_c1:
+                run_clicked = st.button("▶️ Run Query", type="primary", use_container_width=True)
+            with btn_c2:
+                check_clicked = st.button(
+                    "🧪 Check My Answer",
+                    use_container_width=True,
+                    disabled=not bool(drill.get("expected_sql")),
+                )
+
+            if run_clicked:
                 try:
                     out_rows = run_sqlite_drill(drill["dataset_csv"], user_sql)
                     if out_rows:
                         st.dataframe(out_rows, use_container_width=True, hide_index=True)
                     else:
                         st.info("Query executed successfully (0 rows returned).")
+                except Exception as err:
+                    st.error(f"SQL Error: {err}")
+
+            if check_clicked and drill.get("expected_sql"):
+                try:
+                    passed, msg = compare_sql_results(drill["dataset_csv"], user_sql, drill["expected_sql"])
+                    if passed:
+                        st.success(msg)
+                    else:
+                        st.warning(msg)
+                        exp_rows = run_sqlite_drill(drill["dataset_csv"], drill["expected_sql"])
+                        with st.expander("View Expected Output Table"):
+                            st.dataframe(exp_rows, use_container_width=True, hide_index=True)
                 except Exception as err:
                     st.error(f"SQL Error: {err}")
 
@@ -1268,7 +1431,11 @@ with tab2:
             with st.expander("✅ Reference Solution"):
                 st.code(drill["expected_sql"], language="sql")
 
-        done = st.checkbox("Mark today's SQL drill complete", value=bool(drill.get("completed")))
+        done = st.checkbox(
+            "Mark this SQL drill complete",
+            value=bool(drill.get("completed")),
+            key=f"sql_done_{drill['id']}",
+        )
         if done != bool(drill.get("completed")):
             supabase.table("daily_drills").update({"completed": done}).eq("id", drill["id"]).execute()
             st.rerun()
@@ -1278,7 +1445,7 @@ with tab2:
         thinking_q = drill.get("thinking_prompt") or daily_scenario["prompt"]
         rubric_text = drill.get("thinking_rubric") or daily_scenario["rubric"]
 
-        st.markdown(f"### 🧠 Daily Analytical Thinking Prompt ({daily_scenario['category']})")
+        st.markdown(f"### 🧠 Analytical Thinking Prompt ({daily_scenario['category']})")
         st.write(thinking_q)
 
         saved_thought = drill.get("thinking_answer") or ""
@@ -1290,7 +1457,7 @@ with tab2:
             key=f"thinking_input_{drill['id']}",
         )
 
-        if st.button("💾 Save Answer & Complete Today's Prompt", use_container_width=True, key=f"save_thinking_{drill['id']}"):
+        if st.button("💾 Save Answer & Complete Prompt", use_container_width=True, key=f"save_thinking_{drill['id']}"):
             supabase.table("daily_drills").update({
                 "thinking_prompt": thinking_q,
                 "thinking_answer": user_thought,
@@ -1320,12 +1487,40 @@ with tab3:
     if not applied_jobs:
         st.info("Jobs you swipe right on and mark as applied will appear here.")
     else:
+        total_applied = len(applied_jobs)
         active_count = sum(1 for j in applied_jobs if (j.get("stage") or "Applied") != "Rejected")
         interview_count = sum(1 for j in applied_jobs if (j.get("stage") or "") in ("Screening", "Interviewing", "Offer"))
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Total Applied", len(applied_jobs))
-        m2.metric("Active Pipeline", active_count)
-        m3.metric("Interviews / Offers", interview_count)
+        resp_rate = round((interview_count / total_applied) * 100, 1) if total_applied else 0.0
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Applied", total_applied)
+        m2.metric("Active", active_count)
+        m3.metric("Interviews", interview_count)
+        m4.metric("Response %", f"{resp_rate}%")
+
+        with st.expander("📊 Application Analytics (Sources & Top Skills)", expanded=False):
+            source_stats: dict[str, dict[str, int]] = {}
+            skill_counter: Counter = Counter()
+            for j in applied_jobs:
+                src = j.get("source_platform") or "Direct / Feed"
+                source_stats.setdefault(src, {"Applied": 0, "Interviews": 0})
+                source_stats[src]["Applied"] += 1
+                if (j.get("stage") or "") in ("Screening", "Interviewing", "Offer"):
+                    source_stats[src]["Interviews"] += 1
+                j_skills, _ = compute_skills_and_flags(j)
+                skill_counter.update(j_skills)
+
+            st.markdown("**Performance by Source Platform**")
+            src_rows = [
+                {"Source": k, "Applied": v["Applied"], "Interviews": v["Interviews"]}
+                for k, v in source_stats.items()
+            ]
+            st.dataframe(src_rows, use_container_width=True, hide_index=True)
+
+            if skill_counter:
+                st.markdown("**Most Requested Skills Across Your Applications**")
+                top_skills_rows = [{"Skill": s, "Count": c} for s, c in skill_counter.most_common(8)]
+                st.dataframe(top_skills_rows, use_container_width=True, hide_index=True)
 
         now_utc = datetime.datetime.now(datetime.timezone.utc)
         for job in applied_jobs:
@@ -1375,6 +1570,14 @@ with tab3:
                             {"stage": new_stage, "notes": note_val}
                         ).eq("id", job["id"]).execute()
                         st.rerun()
+
+                with st.expander("📩 One-Click Follow-Up Message (Email / LinkedIn)"):
+                    st.text_area(
+                        "Follow-Up Template",
+                        value=generate_followup_message(job, days_ago),
+                        height=175,
+                        key=f"fu_{job['id']}",
+                    )
 
                 with st.expander("✍️ View / Copy Tailored Cover Letter"):
                     st.text_area(
