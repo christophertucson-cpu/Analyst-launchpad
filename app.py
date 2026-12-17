@@ -874,57 +874,7 @@ with tab1:
             jobs,
         )
 
-with tab2:
-    all_drills_res = (
-        supabase.table("daily_drills")
-        .select("drill_date, completed")
-        .order("drill_date", desc=True)
-        .limit(30)
-        .execute()
-    )
-    streak = 0
-    for d in all_drills_res.data or []:
-        if d.get("completed"):
-            streak += 1
-        else:
-            break
 
-    drill_res = supabase.table("daily_drills").select("*").order("drill_date", desc=True).limit(1).execute()
-    if drill_res.data:
-        drill = drill_res.data[0]
-        top_cols = st.columns([2, 1])
-        with top_cols[0]:
-            st.badge(drill["tool_focus"])
-        with top_cols[1]:
-            st.markdown(f"**🔥 Streak: {streak} day{'s' if streak != 1 else ''}**")
-
-        st.subheader(drill["scenario_title"])
-        st.write(drill["business_question"])
-
-        if drill.get("dataset_csv"):
-            with st.expander("📋 Preview `drill_data` Table & Download CSV", expanded=True):
-                preview_rows = list(csv.DictReader(io.StringIO(drill["dataset_csv"].strip())))
-                st.dataframe(preview_rows, use_container_width=True, hide_index=True)
-                st.download_button(
-                    "📥 Download Practice CSV",
-                    data=drill["dataset_csv"],
-                    file_name=f"drill_{drill['drill_date']}.csv",
-                    mime="text/csv",
-                    use_container_width=True,
-                )
-
-            st.markdown("**💻 Live SQL Sandbox (`table: drill_data`)**")
-            default_query = "SELECT *\nFROM drill_data\nLIMIT 10;"
-            user_sql = st.text_area("Write your SQL query:", value=default_query, height=130, key="sql_sandbox")
-            if st.button("▶️ Run Query", type="primary", use_container_width=True):
-                try:
-                    out_rows = run_sqlite_drill(drill["dataset_csv"], user_sql)
-                    if out_rows:
-                        st.dataframe(out_rows, use_container_width=True, hide_index=True)
-                    else:
-                        st.info("Query executed successfully (0 rows returned).")
-                except Exception as err:
-                    st.error(f"SQL Error: {err}")
 
         with st.expander("💡 Need a hint?"):
             st.write(drill.get("hints", ""))
