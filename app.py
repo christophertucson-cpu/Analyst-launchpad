@@ -1186,9 +1186,11 @@ with tab1:
         )
 
 with tab2:
+    today_iso = datetime.date.today().isoformat()
     all_drills_res = (
         supabase.table("daily_drills")
         .select("drill_date, completed, thinking_completed")
+        .lte("drill_date", today_iso)
         .order("drill_date", desc=True)
         .limit(30)
         .execute()
@@ -1213,7 +1215,14 @@ with tab2:
         else:
             break
 
-    drill_res = supabase.table("daily_drills").select("*").order("drill_date", desc=True).limit(1).execute()
+    drill_res = (
+        supabase.table("daily_drills")
+        .select("*")
+        .lte("drill_date", today_iso)
+        .order("drill_date", desc=True)
+        .limit(1)
+        .execute()
+    )
     if drill_res.data:
         drill = drill_res.data[0]
         top_cols = st.columns([2, 1, 1])
