@@ -14,6 +14,158 @@ from supabase import create_client
 
 st.set_page_config(page_title="Analyst Launchpad", page_icon="📊", layout="centered")
 
+st.markdown(
+    """
+    <style>
+    /* --- 1. Base iOS Dark Canvas & Typography --- */
+    .stApp {
+        background: radial-gradient(circle at 20% 0%, #172033 0%, #090d16 55%, #05070c 100%);
+        color: #f8fafc;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+    }
+
+    /* --- 2. Natural iPhone Frosted Bubble Buttons & Cards --- */
+    div.stButton > button,
+    div.stDownloadButton > button,
+    div.stLinkButton > a {
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        color: #f8fafc !important;
+        font-weight: 600 !important;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+                    background 0.2s ease,
+                    box-shadow 0.2s ease !important;
+    }
+    div.stButton > button:hover,
+    div.stDownloadButton > button:hover,
+    div.stLinkButton > a:hover {
+        background: rgba(255, 255, 255, 0.14) !important;
+        transform: translateY(-1px) scale(1.015);
+    }
+    div.stButton > button:active,
+    div.stDownloadButton > button:active,
+    div.stLinkButton > a:active {
+        transform: scale(0.95, 0.92) !important; /* tactile press squash */
+    }
+    div.stButton > button[kind="primary"] {
+        background: linear-gradient(135deg, rgba(34, 197, 94, 0.92), rgba(16, 185, 129, 0.88)) !important;
+        color: #052e16 !important;
+        border: 1px solid rgba(134, 239, 172, 0.5) !important;
+    }
+
+    /* Rounded frosted bubble containers & expanders */
+    div[data-testid="stVerticalBlockBorderWrapper"],
+    div[data-testid="stExpander"] {
+        border-radius: 22px !important;
+        background: rgba(255, 255, 255, 0.05) !important;
+        backdrop-filter: blur(18px) saturate(140%);
+        -webkit-backdrop-filter: blur(18px) saturate(140%);
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+        overflow: hidden;
+    }
+
+    /* --- 3. Tap Pill Glide for Top Tabs --- */
+    div[data-baseweb="tab-list"] {
+        background: rgba(255, 255, 255, 0.07);
+        backdrop-filter: blur(20px) saturate(160%);
+        -webkit-backdrop-filter: blur(20px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        padding: 5px;
+        gap: 4px;
+        position: relative;
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+    button[data-baseweb="tab"] {
+        border-radius: 999px !important;
+        padding: 8px 14px !important;
+        color: #94a3b8 !important;
+        font-weight: 600 !important;
+        font-size: 13.5px !important;
+        border: none !important;
+        background: transparent !important;
+        transition: color 0.25s ease,
+                    background 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                    transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+        z-index: 1;
+    }
+    button[data-baseweb="tab"]:active {
+        transform: scale(0.94);
+    }
+    button[data-baseweb="tab"][aria-selected="true"] {
+        background: rgba(255, 255, 255, 0.18) !important;
+        color: #ffffff !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+    /* Hide Streamlit's default flat underline bar */
+    div[data-baseweb="tab-highlight"],
+    div[data-baseweb="tab-border"] {
+        display: none !important;
+    }
+
+    /* --- 4. Toggle Squash Pill (Tab 2 SQL / Python & Location Radios) --- */
+    div[data-testid="stRadio"] > div[role="radiogroup"] {
+        display: inline-flex;
+        background: rgba(255, 255, 255, 0.07);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        padding: 4px;
+        gap: 4px;
+    }
+    div[data-testid="stRadio"] label[data-baseweb="radio"] {
+        background: transparent;
+        border-radius: 999px;
+        padding: 7px 14px;
+        margin: 0 !important;
+        cursor: pointer;
+        transition: background 0.25s ease,
+                    transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
+                    box-shadow 0.25s ease;
+    }
+    /* Hide the default circular radio dot */
+    div[data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
+        display: none;
+    }
+    /* Springy squash when tapping */
+    div[data-testid="stRadio"] label[data-baseweb="radio"]:active {
+        transform: scaleX(1.08) scaleY(0.84) !important;
+    }
+    /* Active selected pill highlight */
+    div[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {
+        background: rgba(56, 189, 248, 0.24);
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        animation: pillSquash 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    div[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p {
+        color: #ffffff !important;
+        font-weight: 700 !important;
+    }
+    @keyframes pillSquash {
+        0%   { transform: scaleX(0.90) scaleY(1.08); }
+        45%  { transform: scaleX(1.07) scaleY(0.88); }
+        75%  { transform: scaleX(0.98) scaleY(1.02); }
+        100% { transform: scaleX(1) scaleY(1); }
+    }
+
+    /* --- 5. Frosted Inputs & Textareas --- */
+    input, textarea, div[data-baseweb="select"] > div {
+        border-radius: 16px !important;
+        background: rgba(255, 255, 255, 0.06) !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        color: #f8fafc !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_PUBLISHABLE_KEY"])
 
 SKILL_CHECKS = {
