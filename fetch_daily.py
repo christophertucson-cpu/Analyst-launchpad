@@ -8,7 +8,17 @@ import requests
 from supabase import create_client
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
-SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ["SUPABASE_PUBLISHABLE_KEY"]
+SUPABASE_KEY = (
+    os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+    or os.environ.get("SUPABASE_KEY")
+    or os.environ.get("SUPABASE_ANON_KEY")
+)
+if not SUPABASE_KEY:
+    raise ValueError(
+        "Missing Supabase key! Add SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PUBLISHABLE_KEY, SUPABASE_KEY, or SUPABASE_ANON_KEY in GitHub Secrets."
+    )
+
 RAPIDAPI_KEY = os.environ.get("RAPIDAPI_KEY", "")
 ADZUNA_APP_ID = os.environ.get("ADZUNA_APP_ID", "")
 ADZUNA_APP_KEY = os.environ.get("ADZUNA_APP_KEY", "")
@@ -319,7 +329,6 @@ def fetch_weworkremotely() -> list[dict]:
             desc = item.findtext("description") or ""
             region = item.findtext("region") or "Remote"
 
-            # WWR titles are formatted as "Company Name: Job Title"
             if ":" in raw_title:
                 company, title = raw_title.split(":", 1)
             else:
