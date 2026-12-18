@@ -1,592 +1,1976 @@
+import base64
+from collections import Counter
+import csv
 import datetime
-import hashlib
+import io
+import json
 import os
+import re
+import sqlite3
+from fpdf import FPDF
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from pypdf import PdfReader
 import streamlit as st
-from fpdf import FPDF
+import streamlit.components.v1 as components
 from supabase import create_client
 
-# --- PAGE CONFIG ---
-st.set_page_config(
-    page_title="Analyst Launchpad",
-    page_icon="🚀",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
+st.set_page_config(page_title="Analyst Launchpad", page_icon="📊", layout="centered")
 
-# --- CUSTOM SAAS CSS ---
 st.markdown(
     """
     <style>
-        .main .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 3rem;
-            max-width: 1120px;
-        }
-        .kpi-card {
-            background: linear-gradient(145deg, #161b26 0%, #1d2433 100%);
-            border: 1px solid #2d3748;
-            border-radius: 14px;
-            padding: 16px 20px;
-            text-align: left;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-        }
-        .kpi-label {
-            color: #94a3b8;
-            font-size: 0.78rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 4px;
-        }
-        .kpi-value {
-            color: #f8fafc;
-            font-size: 1.75rem;
-            font-weight: 800;
-            line-height: 1.1;
-        }
-        .job-card {
-            background: #131823;
-            border: 1px solid #2a3347;
-            border-radius: 18px;
-            padding: 24px 26px;
-            margin-bottom: 14px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-        }
-        .job-title {
-            font-size: 1.45rem;
-            font-weight: 800;
-            color: #f8fafc;
-            margin-bottom: 4px;
-        }
-        .job-meta {
-            color: #94a3b8;
-            font-size: 0.95rem;
-            margin-bottom: 14px;
-        }
-        .score-badge {
-            display: inline-block;
-            background: linear-gradient(90deg, #0d9488, #14b8a6);
-            color: #042f2e;
-            font-weight: 800;
-            font-size: 0.85rem;
-            padding: 5px 12px;
-            border-radius: 999px;
-            margin-bottom: 10px;
-        }
-        .pill {
-            display: inline-block;
-            padding: 4px 11px;
-            margin: 3px 5px 3px 0;
-            border-radius: 999px;
-            font-size: 0.78rem;
-            font-weight: 600;
-        }
-        .pill-skill { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); }
-        .pill-teal  { background: rgba(20, 184, 166, 0.16); color: #5eead4; border: 1px solid rgba(20, 184, 166, 0.35); }
-        .pill-amber { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
-        .pill-coral { background: rgba(244, 63, 94, 0.15);  color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); }
-        .pill-slate { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
-        .section-title {
-            font-size: 1.05rem;
-            font-weight: 700;
-            color: #e2e8f0;
-            margin-top: 8px;
-            margin-bottom: 8px;
-        }
-        div.stButton > button {
-            border-radius: 10px;
-            font-weight: 700;
-            padding: 0.55rem 1rem;
-        }
+    /* --- 1. Base iOS Dark Canvas, Ambient Glow & Typography --- */
+    .stApp {
+        background:
+            radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.14) 0%, transparent 42%),
+            radial-gradient(circle at 88% 82%, rgba(34, 197, 94, 0.11) 0%, transparent 45%),
+            radial-gradient(circle at 50% 0%, #172033 0%, #090d16 55%, #05070c 100%) !important;
+        background-attachment: fixed;
+        color: #f8fafc;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+    }
+
+    /* --- 2. Hide Streamlit Chrome for Native Full-Screen Feel --- */
+    header[data-testid="stHeader"],
+    footer,
+    #MainMenu {
+        visibility: hidden;
+        height: 0;
+    }
+    .block-container {
+        padding-top: 1.4rem !important;
+        padding-bottom: 6.5rem !important;
+    }
+
+    /* --- 2b. Top KPI Ribbon (Glass Cards) --- */
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin: 4px 0 14px 0;
+    }
+    .kpi-card {
+        background: rgba(255, 255, 255, 0.06);
+        backdrop-filter: blur(18px) saturate(150%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 18px;
+        padding: 12px 10px;
+        text-align: center;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .kpi-label {
+        color: #94a3b8;
+        font-size: 10.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.45px;
+        margin-bottom: 3px;
+    }
+    .kpi-value {
+        color: #ffffff;
+        font-size: 1.35rem;
+        font-weight: 800;
+        line-height: 1.1;
+    }
+
+    /* --- 3. Natural iPhone Frosted Bubble Buttons & Cards --- */
+    div.stButton > button,
+    div.stDownloadButton > button,
+    div.stLinkButton > a {
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        color: #f8fafc !important;
+        font-weight: 600 !important;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+                    background 0.2s ease,
+                    box-shadow 0.2s ease !important;
+    }
+    div.stButton > button:hover,
+    div.stDownloadButton > button:hover,
+    div.stLinkButton > a:hover {
+        background: rgba(255, 255, 255, 0.14) !important;
+        transform: translateY(-1px) scale(1.015);
+    }
+    div.stButton > button:active,
+    div.stDownloadButton > button:active,
+    div.stLinkButton > a:active {
+        transform: scale(0.95, 0.92) !important;
+    }
+    div.stButton > button[kind="primary"] {
+        background: linear-gradient(135deg, rgba(34, 197, 94, 0.92), rgba(16, 185, 129, 0.88)) !important;
+        color: #052e16 !important;
+        border: 1px solid rgba(134, 239, 172, 0.5) !important;
+    }
+
+    div[data-testid="stVerticalBlockBorderWrapper"],
+    div[data-testid="stExpander"] {
+        border-radius: 22px !important;
+        background: rgba(255, 255, 255, 0.05) !important;
+        backdrop-filter: blur(18px) saturate(140%);
+        -webkit-backdrop-filter: blur(18px) saturate(140%);
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+        overflow: hidden;
+    }
+
+    /* --- 4. Sticky Bottom iOS Glass Tab Bar with Tap Pill Glide --- */
+    div[data-baseweb="tab-list"] {
+        position: fixed !important;
+        bottom: 14px !important;
+        left: 50% !important;
+        transform: translateX(-50%) !important;
+        width: calc(100% - 24px) !important;
+        max-width: 440px !important;
+        z-index: 9999 !important;
+        background: rgba(15, 23, 42, 0.72) !important;
+        backdrop-filter: blur(24px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        border-radius: 999px !important;
+        padding: 5px !important;
+        gap: 4px !important;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+        justify-content: space-between !important;
+    }
+    button[data-baseweb="tab"] {
+        flex: 1 1 0 !important;
+        border-radius: 999px !important;
+        padding: 9px 6px !important;
+        color: #94a3b8 !important;
+        font-weight: 600 !important;
+        font-size: 12px !important;
+        white-space: nowrap !important;
+        border: none !important;
+        background: transparent !important;
+        transition: color 0.25s ease,
+                    background 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                    transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+        z-index: 1;
+    }
+    button[data-baseweb="tab"]:active {
+        transform: scale(0.94);
+    }
+    button[data-baseweb="tab"][aria-selected="true"] {
+        background: rgba(255, 255, 255, 0.18) !important;
+        color: #ffffff !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+    div[data-baseweb="tab-highlight"],
+    div[data-baseweb="tab-border"] {
+        display: none !important;
+    }
+
+    /* --- 5. Smooth Slide-Up Fade on Tab Panels --- */
+    div[data-baseweb="tab-panel"] {
+        animation: iosTabIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes iosTabIn {
+        from { opacity: 0; transform: translateY(8px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* --- 6. Toggle Squash Pill --- */
+    div[data-testid="stRadio"] > div[role="radiogroup"] {
+        display: inline-flex;
+        background: rgba(255, 255, 255, 0.07);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        padding: 4px;
+        gap: 4px;
+    }
+    div[data-testid="stRadio"] label[data-baseweb="radio"] {
+        background: transparent;
+        border-radius: 999px;
+        padding: 7px 14px;
+        margin: 0 !important;
+        cursor: pointer;
+        transition: background 0.25s ease,
+                    transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
+                    box-shadow 0.25s ease;
+    }
+    div[data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
+        display: none;
+    }
+    div[data-testid="stRadio"] label[data-baseweb="radio"]:active {
+        transform: scaleX(1.08) scaleY(0.84) !important;
+    }
+    div[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {
+        background: rgba(56, 189, 248, 0.24);
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+        animation: pillSquash 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    div[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p {
+        color: #ffffff !important;
+        font-weight: 700 !important;
+    }
+    @keyframes pillSquash {
+        0%   { transform: scaleX(0.90) scaleY(1.08); }
+        45%  { transform: scaleX(1.07) scaleY(0.88); }
+        75%  { transform: scaleX(0.98) scaleY(1.02); }
+        100% { transform: scaleX(1) scaleY(1); }
+    }
+
+    /* --- 7. iOS Health-Style Glass Metric Cards --- */
+    div[data-testid="stMetric"] {
+        background: rgba(255, 255, 255, 0.06);
+        backdrop-filter: blur(18px) saturate(150%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 20px;
+        padding: 14px 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        text-align: center;
+    }
+    div[data-testid="stMetricLabel"] p {
+        color: #94a3b8 !important;
+        font-size: 12px !important;
+        font-weight: 600 !important;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #ffffff !important;
+        font-weight: 700 !important;
+    }
+
+    /* --- 8. Frosted Inputs, Focus Rings & Minimal Scrollbars --- */
+    input, textarea, div[data-baseweb="select"] > div {
+        border-radius: 16px !important;
+        background: rgba(255, 255, 255, 0.06) !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        color: #f8fafc !important;
+    }
+    input:focus, textarea:focus {
+        border-color: rgba(56, 189, 248, 0.65) !important;
+        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18) !important;
+        outline: none !important;
+    }
+    ::-webkit-scrollbar {
+        width: 5px;
+        height: 5px;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
+    }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-# --- CANDIDATE PROFILE (USED BY PDF GENERATOR) ---
-CANDIDATE_NAME = "Christopher Tautimez Cordova"
-CANDIDATE_LOCATION = "Tucson, AZ"
-CANDIDATE_LINKEDIN = "https://www.linkedin.com/in/christopher-tautimez"
-CANDIDATE_KAGGLE = "https://www.kaggle.com/christophertautimez"
-
-CORE_SKILLS = {
-    "SQL", "BigQuery", "MySQL", "PostgreSQL",
-    "Python", "pandas", "Tableau", "Excel", "KPI / Reporting",
-}
-
-
-# --- SUPABASE CONNECTION ---
-def get_secret(key: str, default: str = "") -> str:
-    try:
-        return st.secrets.get(key, os.environ.get(key, default))
-    except Exception:
-        return os.environ.get(key, default)
-
-
-SUPABASE_URL = get_secret("SUPABASE_URL")
+# --- SAFE SUPABASE KEY LOOKUP ---
+SUPABASE_URL = st.secrets["SUPABASE_URL"]
 SUPABASE_KEY = (
-    get_secret("SUPABASE_SECRET_KEY")
-    or get_secret("SUPABASE_SERVICE_ROLE_KEY")
-    or get_secret("SUPABASE_PUBLISHABLE_KEY")
-    or get_secret("SUPABASE_KEY")
-    or get_secret("SUPABASE_ANON_KEY")
+    st.secrets.get("SUPABASE_PUBLISHABLE_KEY")
+    or st.secrets.get("SUPABASE_SECRET_KEY")
+    or st.secrets.get("SUPABASE_SERVICE_ROLE_KEY")
+    or st.secrets.get("SUPABASE_ANON_KEY")
 )
-
-if not SUPABASE_URL or not SUPABASE_KEY:
-    st.error("Missing Supabase credentials. Add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in Streamlit Secrets.")
-    st.stop()
-
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
-# --- HELPERS ---
-def safe_latin1(text: str) -> str:
-    """FPDF built-in Helvetica expects latin-1; strip/replace smart punctuation."""
+@st.cache_data(ttl=180, show_spinner=False)
+def fetch_jobs_by_status(status: str, limit: int = 120) -> list[dict]:
+    res = (
+        supabase.table("jobs")
+        .select("*")
+        .eq("status", status)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    return res.data or []
+
+
+SKILL_CHECKS = {
+    "SQL": r"\bsql\b",
+    "BigQuery": r"\bbigquery\b",
+    "MySQL": r"\bmysql\b",
+    "PostgreSQL": r"\bpostgres(?:ql)?\b",
+    "Python": r"\bpython\b",
+    "pandas": r"\bpandas\b",
+    "Tableau": r"\btableau\b",
+    "Power BI": r"\bpower\s*bi\b",
+    "Excel": r"\b(?:excel|spreadsheets?|google\s*sheets)\b",
+    "ETL / Pipelines": r"\b(?:etl|data\s*pipelines?|ingestion|data\s*warehouse)\b",
+    "APIs": r"\b(?:apis?|rest\s*api|json)\b",
+    "Data QA / Privacy": r"\b(?:data\s*quality|qa|reconcil|pii|privacy|compliance)\b",
+    "KPI / Reporting": r"\b(?:kpis?|dashboards?|reporting|variance)\b",
+}
+
+FLAG_CHECKS = {
+    "Contractor / 1099": r"\b(?:contractor|1099|independent\s+contractor|c2c|corp[-\s]to[-\s]corp)\b",
+    "Travel Required": r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b",
+    "Hybrid": r"\bhybrid\b",
+    "Part-Time": r"\bpart[-\s]?time\b",
+    "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught)\b",
+}
+
+RESUME_BULLET_BANK = [
+    {
+        "category": "Data Engineering & Automation",
+        "project": "Automated Job & Market Data Pipeline (Analyst Launchpad)",
+        "tags": {"python", "postgresql", "sql", "etl / pipelines", "apis", "data qa / privacy"},
+        "bullet": "Engineered an end-to-end automated ETL pipeline using Python, GitHub Actions, and PostgreSQL (Supabase) to ingest, clean, and normalize daily market records from 10+ REST APIs and RSS feeds.",
+    },
+    {
+        "category": "Data Engineering & Automation",
+        "project": "Automated Job & Market Data Pipeline (Analyst Launchpad)",
+        "tags": {"python", "sql", "data qa / privacy", "etl / pipelines"},
+        "bullet": "Implemented regex schema validation, HTML sanitization, and 24-character SHA-256 hash deduplication to eliminate duplicate records and enforce strict data quality rules.",
+    },
+    {
+        "category": "Risk, Finance & Compliance",
+        "project": "Credit Risk & Loan Default Exploratory Analysis",
+        "tags": {"sql", "bigquery", "tableau", "kpi / reporting", "data qa / privacy"},
+        "bullet": "Queried and segmented borrower loan records in Google BigQuery to evaluate default rates across credit grades, debt-to-income (DTI) brackets, interest rate tiers, and loan intent categories.",
+    },
+    {
+        "category": "Risk, Finance & Compliance",
+        "project": "Credit Risk & Loan Default Exploratory Analysis",
+        "tags": {"tableau", "sql", "bigquery", "kpi / reporting"},
+        "bullet": "Identified high-risk borrower segments and delinquency drivers, building an interactive Tableau dashboard to visualize risk exposure and support data-driven underwriting thresholds.",
+    },
+    {
+        "category": "Product & Behavioral Analytics",
+        "project": "Chicago Divvy Bikeshare Behavioral Analysis",
+        "tags": {"sql", "bigquery", "excel", "tableau", "data qa / privacy"},
+        "bullet": "Cleaned, standardized, and merged 12 monthly trip datasets totaling 4.68M+ rides using Google Sheets and BigQuery SQL, removing null coordinates, test entries, and duration anomalies.",
+    },
+    {
+        "category": "Product & Behavioral Analytics",
+        "project": "Chicago Divvy Bikeshare Behavioral Analysis",
+        "tags": {"tableau", "sql", "kpi / reporting"},
+        "bullet": "Uncovered behavioral differences between casual riders and annual members—including a 51% longer average trip duration and an 86% weekend ride surge—to design targeted conversion recommendations.",
+    },
+    {
+        "category": "Retail, Pricing & Margin Analysis",
+        "project": "Retail Profitability & Discount Impact Analysis (Superstore)",
+        "tags": {"sql", "python", "pandas", "tableau", "kpi / reporting", "excel"},
+        "bullet": "Analyzed multi-year regional sales, profit margins, and discounting tiers using Python (pandas) and SQL to isolate negative-margin product sub-categories and state-level revenue leakage.",
+    },
+    {
+        "category": "Compliance, Auditing & Operations",
+        "project": "Correctional Officer | CoreCivic",
+        "tags": {"data qa / privacy", "kpi / reporting"},
+        "bullet": "Conduct daily institutional security audits, compliance inspections, and multi-shift accountability counts with 100% documentation accuracy to maintain strict regulatory compliance.",
+    },
+    {
+        "category": "Compliance, Auditing & Operations",
+        "project": "Correctional Officer | CoreCivic",
+        "tags": {"data qa / privacy", "kpi / reporting"},
+        "bullet": "Analyze behavioral patterns, incident logs, and operational anomalies across 12- to 16-hour shifts to proactively mitigate risk and author audit-ready compliance reports safeguarding PII.",
+    },
+    {
+        "category": "Inventory & Cost Control",
+        "project": "Line Cook & Kitchen Operations | Tucson, AZ",
+        "tags": {"excel", "kpi / reporting", "data qa / privacy"},
+        "bullet": "Tracked daily prep par levels, FIFO inventory rotation, and portioning metrics to reduce food spoilage, flag par-level variances early, and protect kitchen gross profit margins.",
+    },
+]
+
+THINKING_SCENARIOS = [
+    {
+        "category": "Metrics & Diagnosis",
+        "prompt": "Your dashboard shows active users are flat this month, but revenue dropped 12%. Walk through the exact steps you would take to diagnose the cause before presenting to stakeholders.",
+        "rubric": (
+            "- **Check data integrity first:** Confirm no broken ETL jobs, duplicate rows, or tracking changes.\n"
+            "- **Verify timeframe & baseline:** Is this a sudden drop, seasonality, or a holiday dip?\n"
+            "- **Segment the metric:** Break revenue down by pricing tier, new vs. returning users, product category, and discounts/refunds.\n"
+            "- **Look for business changes:** Recent app releases, promo expirations, or payment processor errors.\n"
+            "- **End with an action:** State what you'd investigate next and who you'd loop in."
+        ),
+    },
+    {
+        "category": "Stakeholder Alignment",
+        "prompt": "Marketing says Q3 revenue was $1.2M, while Finance says it was $1.05M. Both teams are asking you to fix the dashboard before an executive meeting tomorrow. How do you handle this?",
+        "rubric": (
+            "- **Clarify definitions immediately:** Marketing often counts gross bookings or pipeline, while Finance counts net recognized revenue (after refunds/discounts).\n"
+            "- **Compare source tables & filters:** Check date fields (order date vs. invoice/settlement date), currency conversions, and test/internal accounts.\n"
+            "- **Reconcile the exact gap:** Quantify the $150K difference line by line rather than picking a side.\n"
+            "- **Document a single source of truth:** Present both numbers clearly with labels so executives understand why they differ, then agree on a standard metric definition going forward."
+        ),
+    },
+    {
+        "category": "Risk & Fraud Investigation",
+        "prompt": "A banking client notices a sudden 40% spike in small transactions ($45–$49) coming from newly created accounts between 2 AM and 4 AM. How would you investigate this?",
+        "rubric": (
+            "- **Check if it's real or a system bug:** Verify timestamp/timezone logging and payment gateway retries.\n"
+            "- **Look for velocity & clustering:** Group by IP address, device ID, shipping address, card BIN, and account creation time.\n"
+            "- **Compare against baseline:** Is this linked to a legitimate late-night promotion or referral bonus exploit?\n"
+            "- **Assess immediate risk:** Quantify total dollar exposure and chargeback risk.\n"
+            "- **Recommend containment:** Flag suspicious clusters for manual review or suggest temporary velocity limits."
+        ),
+    },
+    {
+        "category": "Product & Experimentation",
+        "prompt": "Your team launched a redesigned checkout button last Tuesday and conversion went up 6%. The product manager wants to declare victory and roll it out to everyone immediately. What do you check first?",
+        "rubric": (
+            "- **Check sample size & statistical significance:** One week may not be enough traffic to rule out random noise.\n"
+            "- **Verify the split & A/B setup:** Were users randomly assigned (50/50), or was the new button only shown to returning users or a specific device type?\n"
+            "- **Check novelty effect & day-of-week:** Compare full-week cycles and see if the lift holds after the first few days.\n"
+            "- **Review guardrail metrics:** Did average order value (AOV), refund rates, or page load times get worse?"
+        ),
+    },
+    {
+        "category": "Data Quality & Ambiguity",
+        "prompt": "You are asked to build a customer retention report, but 28% of the `signup_date` values are NULL and another 5% are in the future. What do you do?",
+        "rubric": (
+            "- **Do not silently drop 33% of rows:** Dropping them biases retention numbers heavily.\n"
+            "- **Trace the root cause:** Check if nulls came from a specific legacy system, migration, or guest checkout flow.\n"
+            "- **Look for proxy fields:** Can you infer signup date from `first_order_date` or `created_at`?\n"
+            "- **Communicate limitations:** Present the clean cohort report alongside a clear caveat explaining the missing/invalid records and ask engineering to fix the upstream validation."
+        ),
+    },
+    {
+        "category": "Operations & Inventory",
+        "prompt": "A regional retail chain reports that top-selling items are frequently out of stock on weekends, yet warehouse inventory numbers look high. How would you diagnose the mismatch?",
+        "rubric": (
+            "- **Separate total vs. location-level stock:** High warehouse totals don't help if stock isn't distributed to the right stores.\n"
+            "- **Check lead times & replenishment schedule:** Are weekend restocks arriving on Monday instead of Friday?\n"
+            "- **Audit phantom inventory:** Compare system counts against physical counts (shrinkage, theft, damaged goods, or unlogged sales).\n"
+            "- **Analyze demand spikes:** Check if weekend sales velocity is outpacing the static reorder point formula."
+        ),
+    },
+    {
+        "category": "Prioritization",
+        "prompt": "Three managers message you at 9 AM: one needs an urgent ad-hoc pull for a 10 AM meeting, one wants a recurring weekly report fixed, and one wants a deep-dive churn analysis by Friday. How do you prioritize?",
+        "rubric": (
+            "- **Assess business impact & hard deadlines:** The 10 AM executive meeting pull is time-sensitive and small in scope.\n"
+            "- **Clarify 'urgent' vs. 'important':** Ask brief scoping questions (exact columns, timeframe, and decision it supports).\n"
+            "- **Communicate trade-offs transparently:** Give each manager a realistic delivery time instead of saying yes to everything and missing deadlines.\n"
+            "- **Look for automation:** Fix the recurring weekly report once it stops blocking urgent work so it doesn't stay a manual fire drill."
+        ),
+    },
+    {
+        "category": "Risk & AML Compliance",
+        "prompt": "An alert rule flags 800 potentially suspicious wire transfers per day, but your compliance team can only manually review 120. How would you use data to reduce false positives without missing real risk?",
+        "rubric": (
+            "- **Measure precision by rule:** Calculate which specific alert triggers produce the lowest SAR/escalation rate.\n"
+            "- **Segment by customer risk tier:** Separate long-tenured, verified payroll/business accounts from newly opened high-risk profiles.\n"
+            "- **Check threshold clustering:** Look for rigid dollar cutoffs creating noise vs. behavioral deviations from a customer's normal baseline.\n"
+            "- **Propose risk-scored triage:** Rank alerts by composite risk score so analysts review highest-risk cases first, and validate changes with a lookback test."
+        ),
+    },
+    {
+        "category": "Retail & Pricing",
+        "prompt": "Total unit sales increased 18% during a promotional campaign, but overall gross profit fell by 7%. How do you explain this and what should the business do next?",
+        "rubric": (
+            "- **Analyze margin vs. volume:** Quantify whether the discount depth wiped out the profit contribution per unit.\n"
+            "- **Check cannibalization:** Did existing customers who would have paid full price just buy at a discount?\n"
+            "- **Segment by SKU and customer type:** Identify which products drove new-customer acquisition vs. pure margin erosion.\n"
+            "- **Recommend adjustments:** Suggest narrower SKU targeting, minimum-spend thresholds, or shorter promo windows."
+        ),
+    },
+    {
+        "category": "SQL & Data Modeling",
+        "prompt": "Your company's `orders` table suddenly doubled in row count overnight after an ETL update, even though total orders placed didn't change. What probably happened and how do you fix it?",
+        "rubric": (
+            "- **Inspect join cardinality:** A recent `LEFT JOIN` or `INNER JOIN` may now be matching a one-to-many table (like order items, refunds, or status logs).\n"
+            "- **Check pipeline idempotency:** Did a retry job append duplicate batches instead of upserting/merging on primary key?\n"
+            "- **Verify with `COUNT(*)` vs. `COUNT(DISTINCT order_id)`:** Isolate which date or source system introduced the duplicates.\n"
+            "- **Prevent recurrence:** Add a primary key constraint, deduplication step (`ROW_NUMBER()`), and automated row-count anomaly alert."
+        ),
+    },
+]
+
+PANDAS_DRILLS = [
+    {
+        "topic": "Filtering & Aggregation",
+        "title": "High-Value Completed Orders",
+        "question": "Filter `df` to rows where `status == 'Completed'`, then compute total `amount` per `customer_id`, sorted descending.",
+        "starter": "import pandas as pd\n# df is pre-loaded\nresult = df[df['status'] == 'Completed'].groupby('customer_id')['amount'].sum()\nprint(result.sort_values(ascending=False))",
+        "solution": "result = (\n    df[df['status'] == 'Completed']\n    .groupby('customer_id', as_index=False)['amount'].sum()\n    .sort_values('amount', ascending=False)\n)\nprint(result)",
+        "csv": "order_id,customer_id,status,amount\n1,C1,Completed,150\n2,C1,Completed,50\n3,C2,Cancelled,300\n4,C3,Completed,200\n5,C4,Completed,100",
+    },
+    {
+        "topic": "Null Handling",
+        "title": "Clean Missing Discounts",
+        "question": "Fill missing values in the `discount` column with `0`, then create a new column `net_price = price - discount`.",
+        "starter": "df['discount'] = df['discount'].fillna(0)\n# Add net_price column below\nprint(df)",
+        "solution": "df['discount'] = pd.to_numeric(df['discount'], errors='coerce').fillna(0)\ndf['net_price'] = df['price'] - df['discount']\nprint(df)",
+        "csv": "item,price,discount\nShirt,40,\nJacket,120,20\nHat,25,\nShoes,90,15",
+    },
+    {
+        "topic": "Deduplication",
+        "title": "Keep Latest Order Status",
+        "question": "Sort `df` by `updated_at` descending and drop duplicate `order_id` rows so only the latest status remains.",
+        "starter": "df_latest = df.sort_values('updated_at', ascending=False)\n# Drop duplicates on order_id\nprint(df_latest)",
+        "solution": "df_latest = (\n    df.sort_values('updated_at', ascending=False)\n    .drop_duplicates(subset=['order_id'], keep='first')\n)\nprint(df_latest)",
+        "csv": "order_id,status,updated_at\n10,Pending,2026-12-01\n10,Shipped,2026-12-02\n11,Pending,2026-12-01\n11,Cancelled,2026-12-03",
+    },
+    {
+        "topic": "AML / Fraud Velocity",
+        "title": "Flag Rapid Small Transfers",
+        "question": "Filter to `amount < 500`, group by `account_id` and `tx_date`, and show accounts with 3 or more small transfers on the same day.",
+        "starter": "small = df[df['amount'] < 500]\ncounts = small.groupby(['account_id', 'tx_date']).size().reset_index(name='tx_count')\nprint(counts[counts['tx_count'] >= 3])",
+        "solution": "small = df[df['amount'] < 500]\nflagged = (\n    small.groupby(['account_id', 'tx_date'], as_index=False)\n    .agg(tx_count=('amount', 'count'), total_amt=('amount', 'sum'))\n    .query('tx_count >= 3')\n)\nprint(flagged)",
+        "csv": "tx_id,account_id,tx_date,amount\n1,A1,2026-12-01,450\n2,A1,2026-12-01,490\n3,A1,2026-12-01,400\n4,A2,2026-12-01,1200\n5,A2,2026-12-01,300",
+    },
+    {
+        "topic": "Credit Risk",
+        "title": "Default Rate by Loan Grade",
+        "question": "Calculate the percentage default rate (`defaulted.mean() * 100`) grouped by `grade`, rounded to 1 decimal place.",
+        "starter": "rates = df.groupby('grade')['defaulted'].mean() * 100\nprint(rates.round(1))",
+        "solution": "rates = (\n    df.groupby('grade', as_index=False)['defaulted'].mean()\n    .assign(default_rate_pct=lambda d: (d['defaulted'] * 100).round(1))\n)\nprint(rates[['grade', 'default_rate_pct']])",
+        "csv": "loan_id,grade,defaulted\n1,A,0\n2,A,0\n3,B,1\n4,B,0\n5,C,1\n6,C,1\n7,C,0",
+    },
+]
+
+
+def get_daily_thinking_scenario(drill_date_str: str | None = None) -> dict:
+    if drill_date_str:
+        try:
+            d_obj = datetime.date.fromisoformat(str(drill_date_str)[:10])
+        except Exception:
+            d_obj = datetime.date.today()
+    else:
+        d_obj = datetime.date.today()
+    return THINKING_SCENARIOS[d_obj.toordinal() % len(THINKING_SCENARIOS)]
+
+
+def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
+    skills = job.get("matched_skills") or []
+    flags = job.get("work_flags") or []
+    text = f"{job.get('title', '')} {job.get('description', '')}"
+    computed_skills = skills if (skills and isinstance(skills, list)) else [
+        k for k, pat in SKILL_CHECKS.items() if re.search(pat, text, re.IGNORECASE)
+    ]
+    computed_flags = list(flags) if isinstance(flags, list) else []
+    for k, pat in FLAG_CHECKS.items():
+        if k not in computed_flags and re.search(pat, text, re.IGNORECASE):
+            computed_flags.append(k)
+    if "Stretch Role (II)" not in computed_flags and re.search(r"\bii\b", job.get("title") or "", re.IGNORECASE):
+        computed_flags.append("Stretch Role (II)")
+    return computed_skills, computed_flags
+
+
+def extract_resume_profile(uploaded_file) -> dict:
+    reader = PdfReader(uploaded_file)
+    full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, full_text, re.IGNORECASE)]
+    domain_terms = set(
+        re.findall(
+            r"\b(aml|fraud|risk|compliance|credit|underwriting|audit|pii|etl|pipeline|dashboard|kpi|inventory|margin|bilingual|spanish)\b",
+            full_text.lower(),
+        )
+    )
+    return {"raw_text": full_text, "skills": skills, "domain_terms": domain_terms}
+
+
+def score_job_against_resume(job: dict, resume_profile: dict | None) -> tuple[int, list[str]]:
+    job_skills, job_flags = compute_skills_and_flags(job)
+    no_deg_bonus = 6 if "No-Degree Signal" in job_flags else 0
+    if not resume_profile:
+        base_pct = min(98, max(55, 50 + len(job_skills) * 8 + no_deg_bonus))
+        return base_pct, job_skills
+
+    res_skills = set(resume_profile["skills"])
+    overlap_skills = [s for s in job_skills if s in res_skills]
+    job_text = f"{job.get('title', '')} {job.get('description', '')}".lower()
+    job_domains = set(
+        re.findall(
+            r"\b(aml|fraud|risk|compliance|credit|underwriting|audit|pii|etl|pipeline|dashboard|kpi|inventory|margin|bilingual|spanish)\b",
+            job_text,
+        )
+    )
+    domain_overlap = len(resume_profile["domain_terms"] & job_domains)
+
+    if job_skills:
+        skill_ratio = len(overlap_skills) / len(job_skills)
+        score = int(round(45 + skill_ratio * 42 + min(12, domain_overlap * 4) + no_deg_bonus))
+    else:
+        score = int(round(58 + min(25, domain_overlap * 6) + no_deg_bonus))
+
+    return min(99, max(45, score)), (overlap_skills or job_skills)
+
+
+def generate_cover_letter(job: dict) -> str:
+    today_str = datetime.date.today().strftime("%B %d, %Y")
+    title = job.get("title") or "Junior Data Analyst"
+    company = job.get("company") or "Hiring Team"
+    skills, _ = compute_skills_and_flags(job)
+    top_skills = ", ".join(skills[:5]) if skills else "SQL, Python (pandas), Excel, and Tableau"
+
+    return f"""Christopher Tautimez Cordova
+Tucson, AZ
+(520) 475-8221 • christophertucson@gmail.com • https://www.linkedin.com/in/christopher-tautimez
+
+{today_str}
+
+Hiring Manager
+{company}
+
+Re: Application for {title}
+
+Dear Hiring Manager,
+
+I am excited to apply for the {title} position at {company}. With hands-on experience in {top_skills}, automated data ingestion pipelines, and high-accountability operational data review, I enjoy turning complex, messy datasets into accurate, actionable reporting that teams can rely on.
+
+In my recent analytics and data engineering work, I have focused on measurable data accuracy and practical problem-solving:
+• SQL & Exploratory Data Analysis: Built end-to-end SQL (BigQuery and MySQL) and Tableau projects—including a 12-month Chicago Divvy bikeshare analysis and a Credit Risk exploratory analysis—unifying multi-file datasets, uncovering behavioral trends, and delivering clear KPI dashboards.
+• Automated Pipelines & Data Quality: Engineered a production Python, GitHub Actions, and PostgreSQL (Supabase) ingestion pipeline that pulls structured records from 10+ REST APIs and RSS feeds, normalizes HTML/text schemas, enforces SHA-256 deduplication, and logs daily sync integrity.
+• Compliance, Privacy & Operational Discipline: Working full-time in a demanding correctional environment has trained me to handle sensitive records under strict privacy and security standards, investigate anomalies methodically, and communicate clear findings under pressure.
+
+Having earned my Google Data Analytics Certificate while balancing 12- to 16-hour shifts, I bring strong self-direction, rapid tool adaptability, and attention to detail. Thank you for your time and consideration—I welcome the opportunity to discuss how I can contribute to {company}.
+
+Sincerely,
+
+Christopher Tautimez Cordova"""
+
+
+def generate_followup_message(job: dict, days_ago: int) -> str:
+    title = job.get("title") or "Junior Data Analyst"
+    company = job.get("company") or "your team"
+    return (
+        f"Hi Hiring Team,\n\n"
+        f"I hope your week is going well! I applied for the {title} position at {company} about {days_ago} days ago "
+        f"and wanted to briefly follow up to reiterate my strong interest.\n\n"
+        f"I'm particularly excited about bringing my hands-on SQL, Python (pandas), Tableau, and automated data-pipeline "
+        f"experience to {company}. Please let me know if there is any additional information or portfolio work I can share.\n\n"
+        f"Best regards,\n"
+        f"Christopher Tautimez Cordova\n"
+        f"(520) 475-8221 | christophertucson@gmail.com"
+    )
+
+
+def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
+    combined = f"{title} {jd_text}".lower()
+    detected_skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, combined, re.IGNORECASE)]
+    skill_set = {s.lower() for s in detected_skills}
+
+    is_risk_aml = bool(re.search(r"\b(aml|fraud|risk|compliance|credit|kyc|sar|underwriting|audit)\b", combined))
+    is_ops_supply = bool(re.search(r"\b(operations|supply\s*chain|logistics|inventory|workforce|capacity)\b", combined))
+    is_bi_report = bool(re.search(r"\b(tableau|power\s*bi|dashboard|kpi|reporting|business\s*intelligence)\b", combined))
+
+    if is_risk_aml:
+        focus_label = "Risk, Fraud & Compliance Analytics"
+        summary = (
+            f"Detail-oriented {title} and Google Data Analytics Certificate graduate with hands-on experience in "
+            f"SQL (BigQuery, MySQL, PostgreSQL), Python (pandas), and Tableau, specializing in risk segmentation, "
+            f"anomaly investigation, and regulatory compliance auditing. Proven track record of 100% documentation "
+            f"accuracy and strict PII protection in high-accountability environments. Bilingual (English/Spanish)."
+        )
+    elif is_ops_supply:
+        focus_label = "Operations, Inventory & Margin Analytics"
+        summary = (
+            f"Analytical {title} and Google Data Analytics Certificate graduate skilled in SQL, Python (pandas), "
+            f"Excel, and Tableau with hands-on operational background in inventory variance tracking, workflow "
+            f"optimization, and root-cause reporting. Proven ability to clean multi-million-row datasets and build "
+            f"automated reporting pipelines that eliminate bottlenecks and protect margins. Bilingual (English/Spanish)."
+        )
+    elif is_bi_report:
+        focus_label = "Business Intelligence & KPI Reporting"
+        summary = (
+            f"Detail-oriented {title} and Google Data Analytics Certificate graduate with practical expertise in "
+            f"SQL (BigQuery, MySQL, PostgreSQL), Tableau, Excel/Google Sheets, and Python. Experienced in unifying "
+            f"multi-source datasets, automating ETL pipelines, and building executive KPI dashboards that translate "
+            f"raw operational and financial data into clear business decisions. Bilingual (English/Spanish)."
+        )
+    else:
+        focus_label = "Core Data & SQL Analytics"
+        summary = (
+            f"Detail-oriented {title} and Google Data Analytics Certificate graduate with hands-on experience in "
+            f"SQL (BigQuery, MySQL, PostgreSQL), Python (pandas, NumPy), Tableau, and Excel/Google Sheets. Proven "
+            f"track record of 100% documentation accuracy, automated ETL pipeline development, and cleaning "
+            f"multi-million-row datasets to deliver actionable insights. Bilingual (English/Spanish)."
+        )
+
+    scored_bullets = []
+    for item in RESUME_BULLET_BANK:
+        overlap = len(item["tags"] & skill_set)
+        if is_risk_aml and "Risk" in item["category"]:
+            overlap += 3
+        if is_risk_aml and "Compliance" in item["category"]:
+            overlap += 2
+        if is_ops_supply and ("Inventory" in item["category"] or "Retail" in item["category"]):
+            overlap += 3
+        if is_bi_report and ("Behavioral" in item["category"] or "Retail" in item["category"]):
+            overlap += 2
+        scored_bullets.append((overlap, item))
+
+    scored_bullets.sort(key=lambda x: x[0], reverse=True)
+    top_bullets = [b[1] for b in scored_bullets[:6]]
+
+    star_stories = [
+        {
+            "prompt": "Tell me about a time you identified an anomaly or prevented an operational/compliance failure.",
+            "star": (
+                "• Situation: During 12- to 16-hour institutional shifts at CoreCivic, accurate headcounts, movement logs, and compliance audits are critical to facility safety and regulatory standards.\n"
+                "• Task: Ensure 100% documentation accuracy across daily inspections while spotting behavioral or procedural anomalies early.\n"
+                "• Action: Cross-checked shift logs against physical audit checkpoints, standardized how incident details were recorded under tight deadlines, and escalated early behavioral pattern shifts.\n"
+                "• Result: Maintained a 100% audit-accuracy record with zero compliance deficiencies—the exact investigative rigor I bring to data QA, fraud/AML triage, and anomaly reporting."
+            ),
+        },
+        {
+            "prompt": "Walk me through a messy dataset you cleaned and turned into an actionable business recommendation.",
+            "star": (
+                "• Situation: Analyzed 12 monthly Chicago Divvy bikeshare files totaling over 4.68 million rides to understand how casual riders differed from annual members.\n"
+                "• Task: Merge inconsistent monthly schemas and isolate actionable behavioral drivers for a membership conversion strategy.\n"
+                "• Action: Cleaned and unified all 12 tables in BigQuery SQL and Google Sheets, filtering out null coordinates, test stations, and negative/zero-second trip anomalies before segmenting ride duration and day-of-week patterns in Tableau.\n"
+                "• Result: Discovered casual riders averaged 51% longer trips and surged 86% on weekends, backing a targeted weekend-pass-to-annual-membership campaign."
+            ),
+        },
+        {
+            "prompt": "How have you used automation or technical tools to solve a real workflow problem?",
+            "star": (
+                "• Situation: Manually searching multiple job boards for entry-level data roles without a 4-year degree requirement was repetitive and prone to duplicate listings.\n"
+                "• Task: Build an automated daily ingestion and filtering system tailored to exact salary, location, and skill criteria.\n"
+                "• Action: Built a Python + GitHub Actions + PostgreSQL (Supabase) pipeline pulling from 10+ REST APIs/RSS feeds with regex validation and 24-character SHA-256 deduplication, paired with a mobile Streamlit dashboard.\n"
+                "• Result: Automated daily collection, eliminated duplicate entries, and created a live tracking and SQL practice environment."
+            ),
+        },
+    ]
+
+    tech_questions = [
+        "How do you deduplicate records in SQL when two rows share the same ID but have different timestamps? (Use `ROW_NUMBER() OVER (PARTITION BY id ORDER BY updated_at DESC)` in a CTE and filter `WHERE rn = 1`.)",
+        "What is the difference between `WHERE` and `HAVING`? (`WHERE` filters individual rows before aggregation; `HAVING` filters grouped results after `GROUP BY`.)",
+        "How do you handle `NULL` values when calculating averages or conversion rates in SQL? (Use `COALESCE(col, 0)` when missing means zero, or `COUNT(col)` vs `COUNT(*)` intentionally so nulls don't skew denominators.)",
+    ]
+    if is_risk_aml:
+        tech_questions.append(
+            "How would you write a SQL query to flag structuring or rapid-velocity transactions? (Use a window function like `SUM(amount) OVER (PARTITION BY account_id ORDER BY tx_time RANGE BETWEEN INTERVAL '24' HOUR PRECEDING AND CURRENT ROW)` and filter near-threshold clusters.)"
+        )
+    if "Python" in detected_skills or "pandas" in detected_skills:
+        tech_questions.append(
+            "In Python `pandas`, how do you inspect and clean missing values and duplicates? (`df.isna().sum()`, `df.drop_duplicates(subset=[...])`, `pd.to_numeric(..., errors='coerce')`, and `fillna()`.)"
+        )
+
+    return {
+        "focus_label": focus_label,
+        "detected_skills": detected_skills,
+        "summary": summary,
+        "top_bullets": top_bullets,
+        "star_stories": star_stories,
+        "tech_questions": tech_questions,
+    }
+
+
+def sanitize_pdf_text(text: str) -> str:
     replacements = {
-        "\u2013": "-", "\u2014": "-", "\u2018": "'", "\u2019": "'",
-        "\u201c": '"', "\u201d": '"', "\u2022": "-", "\u2026": "...",
+        "•": "-", "—": "-", "–": "-",
+        "’": "'", "‘": "'", "“": '"', "”": '"', "…": "...",
     }
     for k, v in replacements.items():
         text = text.replace(k, v)
     return text.encode("latin-1", "replace").decode("latin-1")
 
 
-def generate_cover_letter_pdf(title: str, company: str, matched_skills: list[str]) -> bytes:
-    today_str = datetime.date.today().strftime("%B %d, %Y")
-    top_skills = ", ".join(matched_skills[:5]) if matched_skills else "SQL, Python, Tableau, and Excel"
+def _draw_coral_teal_header(pdf: FPDF, title: str):
+    CORAL = (232, 93, 63)
+    TEAL = (19, 78, 94)
+    MUTED = (71, 85, 105)
 
-    body = (
-        f"Dear Hiring Team at {company},\n\n"
-        f"I am excited to apply for the {title} role at {company}. I recently completed the "
-        f"Google Data Analytics Certificate and bring hands-on project experience applying {top_skills} "
-        f"to clean messy datasets, uncover actionable trends, and build stakeholder-ready dashboards.\n\n"
-        f"My recent portfolio work includes a 12-month Chicago Divvy Bikeshare case study and a "
-        f"Credit Risk Loan exploratory analysis built in Google Sheets, BigQuery SQL, and Tableau—"
-        f"published on Kaggle ({CANDIDATE_KAGGLE}). Beyond static case studies, I built Analyst Launchpad, "
-        f"an automated job-aggregation pipeline using Python, Supabase PostgreSQL, GitHub Actions, and Streamlit.\n\n"
-        f"Before pivoting into analytics, I built a strong foundation in high-accountability compliance, "
-        f"documentation accuracy, and calm operational problem-solving as a correctional officer. I take pride "
-        f"in auditing details, flagging discrepancies early, and turning raw records into clear decisions.\n\n"
-        f"Thank you for your time and consideration. I would welcome the chance to discuss how my analytical "
-        f"skills and work ethic can support {company}.\n\n"
-        f"Best regards,\n"
-        f"{CANDIDATE_NAME}\n"
-        f"{CANDIDATE_LOCATION}\n"
-        f"LinkedIn: {CANDIDATE_LINKEDIN}\n"
-        f"Kaggle: {CANDIDATE_KAGGLE}"
+    pdf.set_fill_color(*CORAL)
+    pdf.rect(0, 0, pdf.w, 3.2, "F")
+    pdf.set_fill_color(*TEAL)
+    pdf.rect(0, 3.2, pdf.w, 1.8, "F")
+
+    pdf.set_xy(14, 10)
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.set_text_color(*TEAL)
+    pdf.cell(pdf.w - 28, 8, "CHRISTOPHER TAUTIMEZ CORDOVA", ln=True)
+
+    pdf.set_x(14)
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.set_text_color(*CORAL)
+    pdf.cell(pdf.w - 28, 5, sanitize_pdf_text(f"{title.upper()}  |  ANALYTICS & BI SPECIALIST"), ln=True)
+
+    pdf.set_x(14)
+    pdf.set_font("Helvetica", "", 8.2)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(
+        pdf.w - 28,
+        4.5,
+        sanitize_pdf_text(
+            "Tucson, AZ  •  (520) 475-8221  •  christophertucson@gmail.com  •  linkedin.com/in/christopher-tautimez  •  kaggle.com/christophertautimez"
+        ),
+        ln=True,
     )
 
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=18)
+    y = pdf.get_y() + 2
+    pdf.set_draw_color(*CORAL)
+    pdf.set_line_width(0.45)
+    pdf.line(14, y, pdf.w - 14, y)
+    return y + 4
+
+
+def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
+    pdf = FPDF(format="Letter")
+    pdf.set_auto_page_break(auto=False)
     pdf.add_page()
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, safe_latin1(CANDIDATE_NAME), ln=True)
-    pdf.set_font("Helvetica", "", 10)
-    pdf.set_text_color(90, 90, 90)
-    pdf.cell(0, 6, safe_latin1(f"{CANDIDATE_LOCATION}  |  {CANDIDATE_LINKEDIN}  |  {CANDIDATE_KAGGLE}"), ln=True)
-    pdf.ln(6)
-    pdf.set_text_color(30, 30, 30)
-    pdf.set_font("Helvetica", "", 11)
-    pdf.cell(0, 6, safe_latin1(today_str), ln=True)
+
+    CORAL = (232, 93, 63)
+    CORAL_SOFT = (254, 240, 236)
+    TEAL = (19, 78, 94)
+    BODY = (30, 41, 59)
+    MUTED = (100, 116, 139)
+    SIDEBAR_BG = (244, 246, 248)
+    LINE = (226, 232, 240)
+
+    content_top = _draw_coral_teal_header(pdf, title)
+    sidebar_w = 64
+    main_x = sidebar_w + 10
+    main_w = pdf.w - main_x - 14
+
+    pdf.set_fill_color(*SIDEBAR_BG)
+    pdf.rect(12, content_top - 1, sidebar_w - 8, pdf.h - content_top - 8, "F")
+
+    sx = 16
+    sw = sidebar_w - 16
+    pdf.set_y(content_top + 3)
+
+    def side_header(label: str):
+        pdf.set_x(sx)
+        pdf.set_font("Helvetica", "B", 8.8)
+        pdf.set_text_color(*TEAL)
+        pdf.cell(sw, 5, label, ln=True)
+        pdf.ln(0.8)
+
+    side_header("EDUCATION")
+    pdf.set_x(sx)
+    pdf.set_font("Helvetica", "B", 8.2)
+    pdf.set_text_color(*BODY)
+    pdf.multi_cell(sw, 3.8, "Google Data Analytics\nCertificate")
+    pdf.set_x(sx)
+    pdf.set_font("Helvetica", "", 7.8)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(sw, 3.8, sanitize_pdf_text("Coursera  •  2026"), ln=True)
     pdf.ln(4)
-    pdf.set_font("Helvetica", "B", 11)
-    pdf.cell(0, 6, safe_latin1(f"Re: {title} - {company}"), ln=True)
+
+    side_header("TECHNICAL SKILLS")
+    raw_skills = kit["detected_skills"][:7] if kit["detected_skills"] else [
+        "SQL (BigQuery, MySQL)", "Python (pandas, NumPy)", "Tableau",
+        "Excel / Sheets", "ETL Pipelines", "Data QA & Privacy", "KPI Dashboards",
+    ]
+    for skill in raw_skills:
+        y = pdf.get_y()
+        pdf.set_fill_color(*CORAL_SOFT)
+        pdf.set_draw_color(*CORAL)
+        pdf.set_line_width(0.25)
+        pdf.rect(sx, y, sw, 5.2, "DF")
+        pdf.set_xy(sx + 2, y + 0.7)
+        pdf.set_font("Helvetica", "B", 7.3)
+        pdf.set_text_color(*CORAL)
+        pdf.cell(sw - 4, 3.8, sanitize_pdf_text(skill), ln=True)
+        pdf.ln(1.3)
+    pdf.ln(3.5)
+
+    side_header("LANGUAGES")
+    for lang, lvl in [("English", "Native"), ("Spanish", "Native")]:
+        pdf.set_x(sx)
+        pdf.set_font("Helvetica", "B", 8.0)
+        pdf.set_text_color(*BODY)
+        pdf.cell(18, 3.9, lang)
+        pdf.set_font("Helvetica", "", 7.8)
+        pdf.set_text_color(*MUTED)
+        pdf.cell(sw - 18, 3.9, f"({lvl})", ln=True)
     pdf.ln(4)
-    pdf.set_font("Helvetica", "", 11)
-    pdf.multi_cell(0, 6.2, safe_latin1(body))
+
+    side_header("TRAINING")
+    pdf.set_x(sx)
+    pdf.set_font("Helvetica", "", 7.8)
+    pdf.set_text_color(*BODY)
+    pdf.multi_cell(sw, 3.8, "Tableau Desktop Specialist\nCoursework (2026)")
+
+    pdf.set_y(content_top + 3)
+
+    def main_header(label: str):
+        pdf.set_x(main_x)
+        pdf.set_font("Helvetica", "B", 9.4)
+        pdf.set_text_color(*TEAL)
+        pdf.cell(main_w, 5, label, ln=True)
+        y = pdf.get_y()
+        pdf.set_draw_color(*LINE)
+        pdf.set_line_width(0.35)
+        pdf.line(main_x, y, main_x + main_w, y)
+        pdf.ln(2.2)
+
+    main_header("SUMMARY")
+    pdf.set_x(main_x)
+    pdf.set_font("Helvetica", "", 8.6)
+    pdf.set_text_color(*BODY)
+    pdf.multi_cell(main_w, 4.1, sanitize_pdf_text(kit["summary"]))
+    pdf.ln(4)
+
+    main_header("PROJECTS")
+    project_bullets: dict[str, list[str]] = {}
+    for b in kit["top_bullets"]:
+        if "CoreCivic" in b["project"] or "Line Cook" in b["project"]:
+            continue
+        project_bullets.setdefault(b["project"], []).append(b["bullet"])
+
+    fallback_projects = {
+        "Automated ETL Pipeline (Analyst Launchpad)": [
+            "Engineered Python + GitHub Actions pipeline to ingest, clean, and deduplicate daily job market data into PostgreSQL."
+        ],
+        "Chicago Bikeshare Behavioral Analysis": [
+            "Cleaned 4.68M+ ride records in BigQuery; identified 51% longer casual trip durations and 86% weekend surges."
+        ],
+        "Credit Risk & Default Analysis": [
+            "Queried borrower cohorts in BigQuery; built Tableau risk exposure dashboards."
+        ],
+    }
+    for proj_name, bullets in fallback_projects.items():
+        if len(project_bullets) < 3 and proj_name not in project_bullets:
+            project_bullets[proj_name] = bullets
+
+    for proj_name, bullets in list(project_bullets.items())[:3]:
+        pdf.set_x(main_x)
+        pdf.set_font("Helvetica", "B", 8.9)
+        pdf.set_text_color(*BODY)
+        pdf.cell(main_w, 4.2, sanitize_pdf_text(proj_name), ln=True)
+        pdf.set_font("Helvetica", "", 8.2)
+        for blt in bullets[:2]:
+            pdf.set_x(main_x + 1.5)
+            pdf.set_text_color(*CORAL)
+            pdf.cell(3, 3.8, "-")
+            pdf.set_text_color(*BODY)
+            pdf.multi_cell(main_w - 4.5, 3.8, sanitize_pdf_text(blt))
+        pdf.ln(2.0)
+    pdf.ln(1.5)
+
+    main_header("EXPERIENCE")
+    experiences = [
+        (
+            "Correctional Officer - CoreCivic", "08/2025 - Present",
+            [
+                "Conduct daily operational audits, headcounts, and compliance inspections with 100% accuracy.",
+                "Analyze behavioral patterns and author objective incident logs safeguarding PII under strict deadlines.",
+            ],
+        ),
+        (
+            "Line Cook - Various Restaurants", "08/2020 - 07/2025",
+            [
+                "Tracked daily prep par levels, FIFO inventory, and portion standards to minimize waste and protect margins.",
+                "Optimized station workflow and ticket execution times during peak high-volume shifts.",
+            ],
+        ),
+    ]
+    for role, dates, exp_bullets in experiences:
+        pdf.set_x(main_x)
+        pdf.set_font("Helvetica", "B", 8.9)
+        pdf.set_text_color(*BODY)
+        pdf.cell(main_w - 30, 4.2, sanitize_pdf_text(role))
+        pdf.set_font("Helvetica", "B", 8.0)
+        pdf.set_text_color(*CORAL)
+        pdf.cell(30, 4.2, dates, ln=True, align="R")
+
+        pdf.set_font("Helvetica", "", 8.2)
+        for blt in exp_bullets:
+            pdf.set_x(main_x + 1.5)
+            pdf.set_text_color(*CORAL)
+            pdf.cell(3, 3.8, "-")
+            pdf.set_text_color(*BODY)
+            pdf.multi_cell(main_w - 4.5, 3.8, sanitize_pdf_text(blt))
+        pdf.ln(2.5)
 
     return bytes(pdf.output())
 
 
-def build_interview_questions(title: str, matched_skills: list[str]) -> list[str]:
-    qs = [
-        f"Walk me through a project where you cleaned messy data and turned it into a decision (e.g., your Divvy Bikeshare or Credit Risk case study).",
-        f"Why are you interested in the {title} role, and how does your compliance/operations background help you spot data issues?",
-    ]
-    skill_set = {s.lower() for s in (matched_skills or [])}
-    if any("sql" in s or "query" in s for s in skill_set):
-        qs.append("SQL Drill: Explain the difference between INNER JOIN and LEFT JOIN, and how you'd deduplicate rows using ROW_NUMBER() OVER (...).")
-    if "python" in skill_set or "pandas" in skill_set:
-        qs.append("Python Drill: How do you handle missing values and outliers in pandas before aggregating a summary table?")
-    if "tableau" in skill_set or "power bi" in skill_set or "kpi / reporting" in skill_set:
-        qs.append("BI Drill: How do you decide which 3–4 KPIs belong at the top of an executive dashboard?")
-    if "data qa / privacy" in skill_set:
-        qs.append("QA Drill: Describe a step-by-step check you'd run to reconcile source data against a migrated or transformed report.")
-    return qs
+def generate_cover_letter_pdf(job: dict) -> bytes:
+    pdf = FPDF(format="Letter")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    title = job.get("title") or "Data Analyst"
+    BODY = (30, 41, 59)
+
+    content_top = _draw_coral_teal_header(pdf, title)
+    pdf.set_y(content_top + 6)
+    pdf.set_x(18)
+    pdf.set_font("Helvetica", "", 9.5)
+    pdf.set_text_color(*BODY)
+
+    full_cl = generate_cover_letter(job)
+    parts = full_cl.split("\n\n", 1)
+    body_text = parts[1] if len(parts) > 1 else full_cl
+    body_text = body_text.replace("Christopher Tautimez Cordova", "").strip()
+
+    for para in body_text.split("\n\n"):
+        pdf.set_x(18)
+        pdf.multi_cell(pdf.w - 36, 4.6, sanitize_pdf_text(para))
+        pdf.ln(3.5)
+
+    sig_path = "signature.png"
+    if os.path.exists(sig_path):
+        pdf.ln(1)
+        pdf.image(sig_path, x=18, w=42)
+        pdf.ln(1)
+    else:
+        pdf.ln(6)
+
+    pdf.set_x(18)
+    pdf.set_font("Helvetica", "B", 9.5)
+    pdf.cell(pdf.w - 36, 4.5, "Christopher Tautimez Cordova", ln=True)
+    return bytes(pdf.output())
 
 
-def compute_fit_score(row) -> int:
-    skills = set(row.get("matched_skills") or [])
-    flags = set(row.get("work_flags") or [])
-    score = 35
-    score += min(len(skills & CORE_SKILLS) * 9, 45)
-    if "No-Degree Signal" in flags:
-        score += 12
-    if row.get("salary_min") or row.get("salary_max"):
-        score += 8
-    if "Stretch Role (II)" in flags:
-        score -= 5
-    return max(10, min(99, score))
+def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
+    enriched_jobs = []
+    for j in jobs:
+        skills, flags = compute_skills_and_flags(j)
+        override_skills = j.get("_override_skills")
+        override_pct = j.get("_override_match_pct")
+        final_skills = override_skills if override_skills is not None else skills
+        match_pct = override_pct if override_pct is not None else min(98, max(55, 50 + len(skills) * 8))
+        copy_j = dict(j)
+        copy_j["_skills"] = final_skills
+        copy_j["_flags"] = flags
+        copy_j["_match_pct"] = match_pct
+        copy_j["_cover_letter"] = generate_cover_letter(j)
+        enriched_jobs.append(copy_j)
+
+    jobs_json = json.dumps(enriched_jobs)
+    html_code = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <style>
+      * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }}
+      body {{ margin: 0; padding: 6px; background: transparent; color: #f8fafc; overflow-x: hidden; }}
+      .deck-wrapper {{ max-width: 460px; margin: 0 auto; position: relative; min-height: 540px; }}
+      .card {{
+        background: linear-gradient(160deg, #1e293b 0%, #0f172a 100%);
+        border: 1px solid #334155;
+        border-radius: 20px;
+        padding: 20px;
+        min-height: 430px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        box-shadow: 0 14px 30px rgba(0,0,0,0.45);
+        touch-action: pan-y;
+        user-select: none;
+        transition: transform 0.25s ease, opacity 0.25s ease;
+        position: relative;
+      }}
+      .card.dragging {{ transition: none; }}
+      .card.fit-high {{
+        border-color: rgba(52, 211, 153, 0.55);
+        box-shadow: 0 16px 36px rgba(0,0,0,0.48), 0 0 28px rgba(16, 185, 129, 0.22);
+      }}
+      .card.fit-mid {{
+        border-color: rgba(56, 189, 248, 0.45);
+        box-shadow: 0 16px 36px rgba(0,0,0,0.48), 0 0 24px rgba(56, 189, 248, 0.16);
+      }}
+      .badge-row {{ display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }}
+      .badge {{
+        background: rgba(56, 189, 248, 0.15); color: #38bdf8;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+      }}
+      .badge.green {{ background: rgba(34, 197, 94, 0.16); color: #4ade80; border-color: rgba(34, 197, 94, 0.4); }}
+      .badge.teal {{ background: rgba(20, 184, 166, 0.18); color: #5eead4; border-color: rgba(20, 184, 166, 0.45); }}
+      .badge.amber {{ background: rgba(251, 191, 36, 0.16); color: #fbbf24; border-color: rgba(251, 191, 36, 0.4); }}
+      .badge.red {{ background: rgba(248, 113, 113, 0.18); color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); }}
+      h2 {{ margin: 0 0 5px 0; font-size: 21px; line-height: 1.25; color: #ffffff; }}
+      .company {{ font-size: 14.5px; color: #94a3b8; margin-bottom: 10px; font-weight: 500; }}
+      .salary {{ font-size: 19px; font-weight: 700; color: #4ade80; margin-bottom: 10px; }}
+      .skills-line {{ font-size: 12.5px; color: #7dd3fc; margin-bottom: 10px; font-weight: 600; }}
+      .desc {{ font-size: 13.5px; line-height: 1.48; color: #cbd5e1; max-height: 145px; overflow-y: auto; }}
+      .stamp {{
+        position: absolute; top: 20px; padding: 6px 14px; border-radius: 10px;
+        font-size: 22px; font-weight: 800; letter-spacing: 1px; opacity: 0; pointer-events: none;
+      }}
+      .stamp.nope {{ right: 18px; color: #f87171; border: 3px solid #f87171; transform: rotate(12deg); }}
+      .stamp.apply {{ left: 18px; color: #4ade80; border: 3px solid #4ade80; transform: rotate(-12deg); }}
+      .controls {{ display: flex; justify-content: center; gap: 22px; margin-top: 16px; }}
+      .btn-circle {{
+        width: 60px; height: 60px; border-radius: 50%; border: none; font-size: 25px;
+        cursor: pointer; display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+      }}
+      .btn-nope {{ background: #1e293b; color: #f87171; border: 2px solid #f87171; }}
+      .btn-info {{ background: #1e293b; color: #4ade80; border: 2px solid #4ade80; }}
+      .counter {{ text-align: center; color: #64748b; font-size: 12.5px; margin-top: 10px; }}
+      .detail-actions {{ display: flex; flex-direction: column; gap: 9px; margin-top: 14px; }}
+      .action-btn {{
+        display: block; width: 100%; text-align: center; padding: 12px; border-radius: 12px;
+        font-weight: 700; font-size: 14.5px; text-decoration: none; border: none; cursor: pointer;
+      }}
+      .primary {{ background: #22c55e; color: #052e16; }}
+      .secondary {{ background: #38bdf8; color: #082f49; }}
+      .purple {{ background: #c084fc; color: #2e1065; }}
+      .danger {{ background: rgba(248, 113, 113, 0.18); color: #f87171; border: 1px solid #f87171; }}
+      .ghost {{ background: #334155; color: #e2e8f0; }}
+      .cl-box {{
+        width: 100%; height: 140px; background: #0b1120; color: #e2e8f0;
+        border: 1px solid #475569; border-radius: 10px; padding: 10px; font-size: 12px;
+        margin-top: 8px; font-family: inherit;
+      }}
+    </style>
+    </head>
+    <body>
+      <div class="deck-wrapper" id="app"></div>
+      <script>
+        const SUPABASE_URL = {json.dumps(supabase_url)};
+        const SUPABASE_KEY = {json.dumps(supabase_key)};
+        let jobs = {jobs_json};
+        let index = 0;
+        let detailMode = false;
+        let showCoverLetter = false;
+
+        async function updateJob(jobId, payload) {{
+          try {{
+            await fetch(`${{SUPABASE_URL}}/rest/v1/jobs?id=eq.${{jobId}}`, {{
+              method: "PATCH",
+              headers: {{
+                "apikey": SUPABASE_KEY,
+                "Authorization": `Bearer ${{SUPABASE_KEY}}`,
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal"
+              }},
+              body: JSON.stringify(payload)
+            }});
+          }} catch (e) {{
+            console.error("Update failed:", e);
+          }}
+        }}
+
+        function copyCoverLetter() {{
+          const box = document.getElementById("cl-text");
+          if (!box) return;
+          box.select();
+          navigator.clipboard.writeText(box.value);
+          const btn = document.getElementById("copy-cl-btn");
+          if (btn) btn.innerText = "✅ Copied Cover Letter!";
+        }}
+
+        function flagBadgeHtml(f) {{
+          if (f === "No-Degree Signal") return `<span class="badge teal">🎓 ${{f}}</span>`;
+          if (f.includes("Stretch")) return `<span class="badge amber">⚡ ${{f}}</span>`;
+          return `<span class="badge red">⚠️ ${{f}}</span>`;
+        }}
+
+        function render() {{
+          const root = document.getElementById("app");
+          if (index >= jobs.length) {{
+            root.innerHTML = `
+              <div class="card" style="justify-content:center; text-align:center;">
+                <h2>All Caught Up!</h2>
+                <p class="company">You've swiped through all matching listings for this filter. Check back after the next daily sync.</p>
+              </div>`;
+            return;
+          }}
+
+          const job = jobs[index];
+          const salMin = Number(job.salary_min || 47000).toLocaleString();
+          const salMax = Number(job.salary_max || job.salary_min || 47000).toLocaleString();
+          const expLabel = job.experience_required || "0–1 Yr Filter";
+          const skills = job._skills || [];
+          const flags = job._flags || [];
+          const matchPct = job._match_pct || 70;
+          const desc = (job.description || "Tap 'Open Job Posting' below to view full responsibilities.").replace(/<[^>]*>?/gm, "");
+
+          const flagBadges = flags.map(flagBadgeHtml).join("");
+          const skillsText = skills.length ? `Matched Stack: ${{skills.join(" • ")}}` : "Core Analyst Match";
+          const fitClass = matchPct >= 85 ? "fit-high" : (matchPct >= 70 ? "fit-mid" : "");
+
+          if (detailMode) {{
+            const clSection = showCoverLetter
+              ? `<textarea class="cl-box" id="cl-text">${{job._cover_letter}}</textarea>
+                 <button class="action-btn secondary" id="copy-cl-btn" onclick="copyCoverLetter()">📋 Copy Cover Letter to Clipboard</button>`
+              : `<button class="action-btn purple" onclick="toggleCL()">✍️ Draft Tailored Cover Letter</button>`;
+
+            root.innerHTML = `
+              <div class="card ${{fitClass}}" id="card">
+                <div class="stamp nope" id="stamp-nope">PASS</div>
+                <div>
+                  <div class="badge-row">
+                    <span class="badge green">${{matchPct}}% Fit</span>
+                    <span class="badge amber">Exp: ${{expLabel}}</span>
+                    <span class="badge">${{job.location || "Remote"}}</span>
+                    ${{flagBadges}}
+                  </div>
+                  <h2>${{job.title}}</h2>
+                  <div class="company">${{job.company}}</div>
+                  <div class="salary">$${{salMin}} – $${{salMax}} / yr</div>
+                  <div class="skills-line">${{skillsText}}</div>
+                  <div class="desc" style="max-height: 115px;">${{desc}}</div>
+                </div>
+                <div class="detail-actions">
+                  <a class="action-btn primary" href="${{job.apply_url}}" target="_blank" rel="noopener">Open Job Posting & Apply ↗</a>
+                  ${{clSection}}
+                  <button class="action-btn secondary" onclick="markApplied()">✅ Mark as Applied & Next</button>
+                  <button class="action-btn danger" onclick="swipeLeft()">✕ Discard & Next</button>
+                  <button class="action-btn ghost" onclick="closeDetails()">← Back to Front</button>
+                </div>
+              </div>`;
+            attachSwipeHandlers(true);
+            return;
+          }}
+
+          root.innerHTML = `
+            <div class="card ${{fitClass}}" id="card">
+              <div class="stamp nope" id="stamp-nope">PASS</div>
+              <div class="stamp apply" id="stamp-apply">DETAILS</div>
+              <div>
+                <div class="badge-row">
+                  <span class="badge green">${{matchPct}}% Fit</span>
+                  <span class="badge amber">Exp: ${{expLabel}}</span>
+                  <span class="badge">${{job.location || "Remote"}}</span>
+                  <span class="badge">${{job.source_platform || "Feed"}}</span>
+                  ${{flagBadges}}
+                </div>
+                <h2>${{job.title}}</h2>
+                <div class="company">${{job.company}}</div>
+                <div class="salary">$${{salMin}} – $${{salMax}} / yr</div>
+                <div class="skills-line">${{skillsText}}</div>
+                <div class="desc">${{desc}}</div>
+              </div>
+              <div class="counter">Swipe left to pass • Swipe right to apply & draft cover letter (${{index + 1}} of ${{jobs.length}})</div>
+            </div>
+            <div class="controls">
+              <button class="btn-circle btn-nope" onclick="swipeLeft()" aria-label="Discard">✕</button>
+              <button class="btn-circle btn-info" onclick="swipeRight()" aria-label="Details and Apply">★</button>
+            </div>`;
+
+          attachSwipeHandlers(false);
+        }}
+
+        function toggleCL() {{ showCoverLetter = true; render(); }}
+        function swipeLeft() {{
+          const card = document.getElementById("card");
+          if (card) card.style.transform = "translateX(-140%) rotate(-18deg)";
+          const job = jobs[index];
+          updateJob(job.id, {{ status: "dismissed" }});
+          setTimeout(() => {{ index++; detailMode = false; showCoverLetter = false; render(); }}, 200);
+        }}
+        function swipeRight() {{
+          const card = document.getElementById("card");
+          if (card) card.style.transform = "translateX(140%) rotate(18deg)";
+          setTimeout(() => {{ detailMode = true; showCoverLetter = false; render(); }}, 200);
+        }}
+        function markApplied() {{
+          const job = jobs[index];
+          updateJob(job.id, {{ status: "applied", stage: "Applied", applied_at: new Date().toISOString() }});
+          index++; detailMode = false; showCoverLetter = false; render();
+        }}
+        function closeDetails() {{ detailMode = false; showCoverLetter = false; render(); }}
+
+        function attachSwipeHandlers(isDetail) {{
+          const card = document.getElementById("card");
+          const nopeStamp = document.getElementById("stamp-nope");
+          const applyStamp = document.getElementById("stamp-apply");
+          let startX = 0, currentX = 0, dragging = false;
+
+          card.addEventListener("touchstart", (e) => {{
+            startX = e.touches[0].clientX; dragging = true; card.classList.add("dragging");
+          }}, {{ passive: true }});
+          card.addEventListener("touchmove", (e) => {{
+            if (!dragging) return;
+            currentX = e.touches[0].clientX - startX;
+            card.style.transform = `translateX(${{currentX}}px) rotate(${{currentX * 0.05}}deg)`;
+            if (nopeStamp) nopeStamp.style.opacity = currentX < -30 ? Math.min(1, (-currentX - 30) / 80) : 0;
+            if (applyStamp) applyStamp.style.opacity = currentX > 30 ? Math.min(1, (currentX - 30) / 80) : 0;
+          }}, {{ passive: true }});
+          card.addEventListener("touchend", () => {{
+            if (!dragging) return;
+            dragging = false; card.classList.remove("dragging");
+            if (currentX < -95) swipeLeft();
+            else if (!isDetail && currentX > 95) swipeRight();
+            else {{
+              card.style.transform = "";
+              if (nopeStamp) nopeStamp.style.opacity = 0;
+              if (applyStamp) applyStamp.style.opacity = 0;
+            }}
+            currentX = 0;
+          }});
+        }}
+        render();
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html_code, height=850, scrolling=True)
 
 
-def format_salary(sal_min, sal_max) -> str:
-    try:
-        lo = int(sal_min) if pd.notna(sal_min) and sal_min else 0
-        hi = int(sal_max) if pd.notna(sal_max) and sal_max else 0
-    except Exception:
-        return "Salary Unlisted"
-    if lo and hi:
-        return f"${lo:,.0f} – ${hi:,.0f}"
-    if hi:
-        return f"Up to ${hi:,.0f}"
-    if lo:
-        return f"From ${lo:,.0f}"
-    return "Salary Unlisted"
+def run_sqlite_drill(csv_text: str, user_sql: str):
+    conn = sqlite3.connect(":memory:")
+    cur = conn.cursor()
+    reader = csv.reader(io.StringIO(csv_text.strip()))
+    rows = list(reader)
+    if len(rows) < 2:
+        raise ValueError("Dataset CSV is empty.")
+    headers = [re.sub(r"[^a-zA-Z0-9_]", "_", h.strip()) for h in rows[0]]
+    data_rows = rows[1:]
+
+    col_defs = []
+    for idx, col in enumerate(headers):
+        sample_vals = [r[idx] for r in data_rows if idx < len(r) and r[idx] != ""]
+        is_num = all(re.match(r"^-?\d+(\.\d+)?$", v.strip()) for v in sample_vals) if sample_vals else False
+        col_defs.append(f'"{col}" {"REAL" if is_num else "TEXT"}')
+
+    cur.execute(f"CREATE TABLE drill_data ({', '.join(col_defs)});")
+    placeholders = ", ".join(["?"] * len(headers))
+    typed_rows = []
+    for r in data_rows:
+        row_vals = []
+        for idx in range(len(headers)):
+            val = r[idx].strip() if idx < len(r) else ""
+            if re.match(r"^-?\d+$", val):
+                row_vals.append(int(val))
+            elif re.match(r"^-?\d+\.\d+$", val):
+                row_vals.append(float(val))
+            else:
+                row_vals.append(val)
+        typed_rows.append(row_vals)
+
+    cur.executemany(f"INSERT INTO drill_data VALUES ({placeholders});", typed_rows)
+    conn.commit()
+
+    clean_sql = user_sql.strip().rstrip(";")
+    if not clean_sql.lower().startswith(("select", "with")):
+        raise ValueError("Only SELECT or WITH queries are allowed in the sandbox.")
+
+    cur.execute(clean_sql)
+    result_cols = [desc[0] for desc in cur.description] if cur.description else []
+    result_rows = cur.fetchall()
+    conn.close()
+    return [dict(zip(result_cols, r)) for r in result_rows]
 
 
-def days_since(iso_ts: str) -> int:
-    try:
-        dt = pd.to_datetime(iso_ts, utc=True)
-        return max(0, (pd.Timestamp.now(tz="UTC") - dt).days)
-    except Exception:
-        return 0
+def compare_sql_results(csv_text: str, user_sql: str, expected_sql: str) -> tuple[bool, str]:
+    user_rows = run_sqlite_drill(csv_text, user_sql)
+    exp_rows = run_sqlite_drill(csv_text, expected_sql)
+    if len(user_rows) != len(exp_rows):
+        return False, f"Row count mismatch: your query returned **{len(user_rows)}** rows, expected **{len(exp_rows)}**."
+    if not user_rows and not exp_rows:
+        return True, "Exact match (0 rows returned)."
+
+    def normalize_rows(rows: list[dict]) -> list[tuple]:
+        norm = []
+        for r in rows:
+            vals = []
+            for v in r.values():
+                if isinstance(v, float):
+                    vals.append(round(v, 2))
+                elif v is None:
+                    vals.append("")
+                else:
+                    vals.append(str(v).strip())
+            norm.append(tuple(vals))
+        return sorted(norm)
+
+    if normalize_rows(user_rows) == normalize_rows(exp_rows):
+        return True, f"✅ Exact match! All **{len(exp_rows)}** rows match the expected output."
+    return False, f"Values don't match yet. Expected {len(exp_rows)} row(s) with columns `{list(exp_rows[0].keys())}`."
 
 
-# --- DATA LOADING ---
-@st.cache_data(ttl=300, show_spinner=False)
-def load_jobs() -> pd.DataFrame:
-    res = supabase.table("jobs").select("*").order("created_at", desc=True).limit(1000).execute()
-    rows = res.data or []
-    if not rows:
-        return pd.DataFrame()
-    df = pd.DataFrame(rows)
-    for col in ("matched_skills", "work_flags"):
-        if col not in df.columns:
-            df[col] = [[] for _ in range(len(df))]
-        df[col] = df[col].apply(lambda x: x if isinstance(x, list) else [])
-    df["fit_score"] = df.apply(compute_fit_score, axis=1)
-    df["days_old"] = df["created_at"].apply(days_since) if "created_at" in df.columns else 0
-    return df
-
-
-def update_job_status(job_id, new_status: str):
-    supabase.table("jobs").update({"status": new_status}).eq("id", job_id).execute()
-    load_jobs.clear()
-
-
-# --- SIDEBAR CONTROLS ---
-with st.sidebar:
-    st.markdown("### ⚙️ Launchpad Controls")
-    min_sal_filter = st.slider("Minimum Salary Floor ($)", 0, 100000, 47000, step=1000)
-    show_stretch = st.toggle("Include Stretch Roles (II)", value=True)
-    only_no_degree = st.toggle("Only No-Degree Signal", value=False)
-    st.divider()
-    if st.button("🔄 Refresh Job Cache", use_container_width=True):
-        load_jobs.clear()
-        st.toast("Cache cleared — pulling fresh jobs!", icon="🔄")
+# --- HEADER & TOP KPI RIBBON ---
+h_col1, h_col2 = st.columns([4, 1])
+with h_col1:
+    st.title("📊 Analyst Launchpad")
+with h_col2:
+    st.write("")
+    if st.button("🔄", help="Refresh cached jobs"):
+        fetch_jobs_by_status.clear()
+        st.toast("Cache refreshed!", icon="🔄")
         st.rerun()
-    st.caption("Analyst Launchpad • Live Supabase Sync")
 
+new_jobs_all = fetch_jobs_by_status("new", 120)
+applied_jobs_all = fetch_jobs_by_status("applied", 120)
+interviews_total = sum(1 for j in applied_jobs_all if (j.get("stage") or "") in ("Screening", "Interviewing", "Offer"))
+resp_pct = round((interviews_total / len(applied_jobs_all)) * 100, 1) if applied_jobs_all else 0.0
+no_deg_total = sum(1 for j in new_jobs_all if "No-Degree Signal" in compute_skills_and_flags(j)[1])
 
-# --- LOAD DATA ---
-df = load_jobs()
-
-# --- HEADER ---
 st.markdown(
-    "<h1 style='margin-bottom:0;'>🚀 Analyst Launchpad</h1>"
-    "<p style='color:#94a3b8; margin-top:2px;'>Automated Junior Data Analyst Swipe Deck, CRM, PDF Generator & Skill Analytics</p>",
+    f"""
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-label">New</div><div class="kpi-value">{len(new_jobs_all)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Applied</div><div class="kpi-value">{len(applied_jobs_all)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">Response</div><div class="kpi-value">{resp_pct}%</div></div>
+      <div class="kpi-card"><div class="kpi-label">No-Degree</div><div class="kpi-value">{no_deg_total}</div></div>
+    </div>
+    """,
     unsafe_allow_html=True,
 )
 
-# --- TOP KPI RIBBON ---
-if not df.empty:
-    total_new = int((df["status"] == "new").sum())
-    total_applied = int(df["status"].isin(["applied", "interview", "offer"]).sum())
-    total_interviews = int(df["status"].isin(["interview", "offer"]).sum())
-    resp_rate = (total_interviews / total_applied * 100) if total_applied > 0 else 0.0
-    no_deg_count = int(df["work_flags"].apply(lambda f: "No-Degree Signal" in f).sum())
-else:
-    total_new = total_applied = no_deg_count = 0
-    resp_rate = 0.0
-
-k1, k2, k3, k4 = st.columns(4)
-with k1:
-    st.markdown(f"<div class='kpi-card'><div class='kpi-label'>New in Deck</div><div class='kpi-value'>{total_new}</div></div>", unsafe_allow_html=True)
-with k2:
-    st.markdown(f"<div class='kpi-card'><div class='kpi-label'>Applied</div><div class='kpi-value'>{total_applied}</div></div>", unsafe_allow_html=True)
-with k3:
-    st.markdown(f"<div class='kpi-card'><div class='kpi-label'>Response Rate</div><div class='kpi-value'>{resp_rate:.1f}%</div></div>", unsafe_allow_html=True)
-with k4:
-    st.markdown(f"<div class='kpi-card'><div class='kpi-label'>No-Degree Matches</div><div class='kpi-value'>{no_deg_count}</div></div>", unsafe_allow_html=True)
-
-st.write("")
-
-# --- TABS ---
-tab_deck, tab_tracker, tab_insights, tab_add = st.tabs([
-    "🔥 Swipe Deck",
-    "📋 Applications CRM & Prep",
-    "📊 Insights & LinkedIn",
-    "➕ Add External Job",
-])
+tab1, tab2, tab3, tab4 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅ Applied", "🎯 Tailor & Prep"])
 
 # ==========================================
-# TAB 1: SWIPE DECK + TAILORED PDF GENERATOR
+# TAB 1: ORIGINAL SWIPE DECK + NO-DEGREE FILTER
 # ==========================================
-with tab_deck:
-    if df.empty:
-        st.info("No jobs in Supabase yet. Run your GitHub Actions `Daily Job Sync` workflow to populate the deck.")
+with tab1:
+    c1, c2 = st.columns([2, 1])
+    with c1:
+        loc_filter = st.radio("Location", ["All", "Remote", "Tucson"], horizontal=True)
+    with c2:
+        fresh_only = st.toggle("Last 3 Days", value=False)
+    fc1, fc2 = st.columns(2)
+    with fc1:
+        w2_only = st.toggle("Hide Contractor / 1099", value=False)
+    with fc2:
+        no_deg_only = st.toggle("No-Degree Signal Only", value=False)
+
+    uploaded_resume = st.file_uploader(
+        "📄 Upload Resume PDF to Rank & Filter Matching Jobs",
+        type=["pdf"],
+        key="resume_matcher_pdf",
+    )
+    resume_profile = None
+    strong_match_only = False
+    if uploaded_resume is not None:
+        try:
+            resume_profile = extract_resume_profile(uploaded_resume)
+            st.caption(f"Detected Resume Stack: {', '.join(resume_profile['skills']) or 'Core Analytics'}")
+            strong_match_only = st.toggle("Strong Resume Match Only (70%+ Fit)", value=True)
+        except Exception as pdf_err:
+            st.warning(f"Could not read PDF text: {pdf_err}")
+
+    jobs = list(new_jobs_all)
+    if loc_filter != "All":
+        jobs = [j for j in jobs if loc_filter.lower() in (j.get("location") or "").lower()]
+    if fresh_only:
+        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)
+        filtered_fresh = []
+        for j in jobs:
+            try:
+                created_dt = datetime.datetime.fromisoformat((j.get("created_at") or "").replace("Z", "+00:00"))
+                if created_dt >= cutoff:
+                    filtered_fresh.append(j)
+            except Exception:
+                filtered_fresh.append(j)
+        jobs = filtered_fresh
+    if w2_only:
+        jobs = [j for j in jobs if "Contractor / 1099" not in compute_skills_and_flags(j)[1]]
+    if no_deg_only:
+        jobs = [j for j in jobs if "No-Degree Signal" in compute_skills_and_flags(j)[1]]
+
+    scored_jobs = []
+    for j in jobs:
+        fit_pct, matched_list = score_job_against_resume(j, resume_profile)
+        if strong_match_only and fit_pct < 70:
+            continue
+        j_copy = dict(j)
+        j_copy["_override_match_pct"] = fit_pct
+        j_copy["_override_skills"] = matched_list
+        scored_jobs.append(j_copy)
+
+    scored_jobs.sort(key=lambda x: x["_override_match_pct"], reverse=True)
+    jobs = scored_jobs
+
+    if not jobs:
+        st.info("No matching unreviewed jobs for these filters. Try widening your filter or check back after the next sync.")
     else:
-        deck_df = df[df["status"] == "new"].copy()
-        if not show_stretch:
-            deck_df = deck_df[~deck_df["work_flags"].apply(lambda f: "Stretch Role (II)" in f)]
-        if only_no_degree:
-            deck_df = deck_df[deck_df["work_flags"].apply(lambda f: "No-Degree Signal" in f)]
-        if min_sal_filter > 0:
-            def _sal_ok(row):
-                hi = row.get("salary_max") or 0
-                lo = row.get("salary_min") or 0
-                if pd.isna(hi): hi = 0
-                if pd.isna(lo): lo = 0
-                if hi == 0 and lo == 0:
-                    return True
-                return max(hi, lo) >= min_sal_filter
-            deck_df = deck_df[deck_df.apply(_sal_ok, axis=1)]
+        render_swipe_deck(SUPABASE_URL, SUPABASE_KEY, jobs)
 
-        deck_df = deck_df.sort_values(by=["fit_score", "created_at"], ascending=[False, False]).reset_index(drop=True)
+# ==========================================
+# TAB 2: ORIGINAL DAILY DRILL (SQL + THINKING + PYTHON/PANDAS)
+# ==========================================
+with tab2:
+    today_iso = datetime.date.today().isoformat()
+    all_drills_res = (
+        supabase.table("daily_drills")
+        .select("*")
+        .lte("drill_date", today_iso)
+        .order("drill_date", desc=True)
+        .limit(60)
+        .execute()
+    )
+    drills_list = all_drills_res.data or []
 
-        if deck_df.empty:
-            st.success("🎉 You're all caught up on matching roles!")
-            st.markdown(
-                "**Daily Practice Prompt:** Grab your latest Chicago Divvy or Credit Risk table in BigQuery and write one query that finds the **top 3 segments by variance** using a CTE and `RANK() OVER (...)`."
-            )
+    sql_streak = 0
+    for idx, d in enumerate(drills_list):
+        if d.get("completed"):
+            sql_streak += 1
+        elif idx == 0:
+            continue
         else:
-            job = deck_df.iloc[0]
-            sal_text = format_salary(job.get("salary_min"), job.get("salary_max"))
-            skills_html = "".join(f"<span class='pill pill-skill'>{s}</span>" for s in job["matched_skills"])
-            flags_html = ""
-            for fl in job["work_flags"]:
-                cls = "pill-teal" if fl == "No-Degree Signal" else ("pill-amber" if "Stretch" in fl else "pill-coral")
-                flags_html += f"<span class='pill {cls}'>{fl}</span>"
+            break
 
-            st.caption(f"Showing top match **1 of {len(deck_df)}** (sorted by Fit Score)")
-            st.markdown(
-                f"""
-                <div class='job-card'>
-                    <div class='score-badge'>⚡ {job['fit_score']}% Fit Score</div>
-                    <div class='job-title'>{job['title']}</div>
-                    <div class='job-meta'>
-                        <b>{job['company']}</b> • {job.get('location', 'Remote')} • <b>{sal_text}</b> • Source: <i>{job.get('source_platform', 'Feed')}</i>
-                    </div>
-                    <div style='margin-bottom:8px;'>{flags_html}{skills_html or "<span class='pill pill-slate'>General Analytics</span>"}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+    thinking_streak = 0
+    for idx, d in enumerate(drills_list):
+        if d.get("thinking_completed"):
+            thinking_streak += 1
+        elif idx == 0:
+            continue
+        else:
+            break
+
+    track_mode = st.radio(
+        "Practice Track",
+        ["SQL + Thinking", "Python / pandas"],
+        horizontal=True,
+        key="drill_track_mode",
+    )
+
+    if track_mode == "Python / pandas":
+        pd_idx = datetime.date.today().toordinal() % len(PANDAS_DRILLS)
+        pd_pick = st.selectbox(
+            "Select Python / pandas Drill",
+            range(len(PANDAS_DRILLS)),
+            index=pd_idx,
+            format_func=lambda i: f"{'📅 Today: ' if i == pd_idx else ''}{PANDAS_DRILLS[i]['title']} ({PANDAS_DRILLS[i]['topic']})",
+        )
+        pd_drill = PANDAS_DRILLS[pd_pick]
+        st.badge(f"Python • {pd_drill['topic']}")
+        st.subheader(pd_drill["title"])
+        st.write(pd_drill["question"])
+
+        with st.expander("📋 Preview `df` DataFrame & Download CSV", expanded=True):
+            pd_rows = list(csv.DictReader(io.StringIO(pd_drill["csv"].strip())))
+            st.dataframe(pd_rows, use_container_width=True, hide_index=True)
+            st.download_button(
+                "📥 Download Practice CSV",
+                data=pd_drill["csv"],
+                file_name=f"pandas_{pd_drill['title'].lower().replace(' ', '_')}.csv",
+                mime="text/csv",
+                use_container_width=True,
             )
 
-            with st.expander("📄 Read Full Job Description", expanded=False):
-                st.write(job.get("description") or "No description provided—open the link below to view the full posting.")
+        st.text_area(
+            "Write your pandas solution (use Google Colab or local Python to execute if needed):",
+            value=pd_drill["starter"],
+            height=140,
+            key=f"pd_code_{pd_pick}",
+        )
+        with st.expander("✅ Reference pandas Solution"):
+            st.code(pd_drill["solution"], language="python")
+    elif drills_list:
+        drill_labels = [
+            f"{'📅 Today' if idx == 0 else d['drill_date']} — {d['scenario_title']} {'✅' if d.get('completed') else ''}"
+            for idx, d in enumerate(drills_list)
+        ]
+        selected_idx = st.selectbox(
+            "📚 Drill Date / Past Archive",
+            range(len(drills_list)),
+            index=0,
+            format_func=lambda i: drill_labels[i],
+            key="archive_drill_selector",
+        )
+        drill = drills_list[selected_idx]
 
-            pdf_bytes = generate_cover_letter_pdf(job["title"], job["company"], job["matched_skills"])
-            safe_company = "".join(ch for ch in job["company"] if ch.isalnum() or ch in ("_", "-"))[:25] or "Company"
+        top_cols = st.columns([2, 1, 1])
+        with top_cols[0]:
+            st.badge(drill["tool_focus"])
+        with top_cols[1]:
+            st.markdown(f"**🔥 SQL: {sql_streak}d**")
+        with top_cols[2]:
+            st.markdown(f"**🧠 Think: {thinking_streak}d**")
 
-            c1, c2, c3, c4, c5 = st.columns(5)
-            with c1:
-                if st.button("⏭️ Skip", use_container_width=True):
-                    update_job_status(job["id"], "skipped")
-                    st.toast(f"Skipped {job['company']}", icon="⏭️")
-                    st.rerun()
-            with c2:
-                if st.button("🔖 Save", use_container_width=True):
-                    update_job_status(job["id"], "saved")
-                    st.toast(f"Saved {job['title']}!", icon="🔖")
-                    st.rerun()
-            with c3:
-                if st.button("✅ Applied", type="primary", use_container_width=True):
-                    update_job_status(job["id"], "applied")
-                    st.toast(f"Applied to {job['company']}! 🚀", icon="✅")
-                    st.rerun()
-            with c4:
+        st.subheader(drill["scenario_title"])
+        st.write(drill["business_question"])
+
+        if drill.get("dataset_csv"):
+            with st.expander("📋 Preview `drill_data` Table & Download CSV", expanded=True):
+                preview_rows = list(csv.DictReader(io.StringIO(drill["dataset_csv"].strip())))
+                st.dataframe(preview_rows, use_container_width=True, hide_index=True)
                 st.download_button(
-                    label="📥 Letter PDF",
-                    data=pdf_bytes,
-                    file_name=f"Cover_Letter_{safe_company}.pdf",
-                    mime="application/pdf",
+                    "📥 Download Practice CSV",
+                    data=drill["dataset_csv"],
+                    file_name=f"drill_{drill['drill_date']}.csv",
+                    mime="text/csv",
                     use_container_width=True,
                 )
-            with c5:
-                st.link_button("🔗 Posting", job.get("apply_url") or "#", use_container_width=True)
 
-# ==========================================
-# TAB 2: APPLICATIONS CRM + INTERVIEW PREP
-# ==========================================
-with tab_tracker:
-    if df.empty:
-        st.info("No tracked jobs yet.")
-    else:
-        status_filter = st.multiselect(
-            "Filter by stage",
-            ["saved", "applied", "interview", "offer", "rejected", "skipped"],
-            default=["saved", "applied", "interview", "offer"],
+            st.markdown("**💻 Live SQL Sandbox (`table: drill_data`)**")
+            default_query = "SELECT *\nFROM drill_data\nLIMIT 10;"
+            user_sql = st.text_area(
+                "Write your SQL query:",
+                value=default_query,
+                height=130,
+                key=f"sql_sandbox_{drill['id']}",
+            )
+            btn_c1, btn_c2 = st.columns(2)
+            with btn_c1:
+                run_clicked = st.button("▶️ Run Query", type="primary", use_container_width=True)
+            with btn_c2:
+                check_clicked = st.button(
+                    "🧪 Check My Answer",
+                    use_container_width=True,
+                    disabled=not bool(drill.get("expected_sql")),
+                )
+
+            if run_clicked:
+                try:
+                    out_rows = run_sqlite_drill(drill["dataset_csv"], user_sql)
+                    if out_rows:
+                        st.dataframe(out_rows, use_container_width=True, hide_index=True)
+                    else:
+                        st.info("Query executed successfully (0 rows returned).")
+                except Exception as err:
+                    st.error(f"SQL Error: {err}")
+
+            if check_clicked and drill.get("expected_sql"):
+                try:
+                    passed, msg = compare_sql_results(drill["dataset_csv"], user_sql, drill["expected_sql"])
+                    if passed:
+                        st.success(msg)
+                    else:
+                        st.warning(msg)
+                        exp_rows = run_sqlite_drill(drill["dataset_csv"], drill["expected_sql"])
+                        with st.expander("View Expected Output Table"):
+                            st.dataframe(exp_rows, use_container_width=True, hide_index=True)
+                except Exception as err:
+                    st.error(f"SQL Error: {err}")
+
+        with st.expander("💡 Need a hint?"):
+            st.write(drill.get("hints", ""))
+
+        if drill.get("expected_sql"):
+            with st.expander("✅ Reference Solution"):
+                st.code(drill["expected_sql"], language="sql")
+
+        done = st.checkbox(
+            "Mark this SQL drill complete",
+            value=bool(drill.get("completed")),
+            key=f"sql_done_{drill['id']}",
         )
-        tdf = df[df["status"].isin(status_filter)].copy()
-        if tdf.empty:
-            st.write("No jobs in the selected stages yet.")
-        else:
-            tdf["follow_up"] = tdf.apply(
-                lambda r: "⏰ Follow up now (7+ days)" if (r["status"] == "applied" and r["days_old"] >= 7) else "—",
-                axis=1,
-            )
-            st.dataframe(
-                tdf[["fit_score", "status", "follow_up", "title", "company", "location", "source_platform", "apply_url"]],
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "apply_url": st.column_config.LinkColumn("Link", display_text="Open"),
-                    "fit_score": st.column_config.ProgressColumn("Fit %", min_value=0, max_value=100, format="%d%%"),
-                    "follow_up": st.column_config.TextColumn("Reminder"),
-                },
-            )
+        if done != bool(drill.get("completed")):
+            supabase.table("daily_drills").update({"completed": done}).eq("id", drill["id"]).execute()
+            st.rerun()
 
-            st.markdown("<div class='section-title'>Quick Stage Update & Interview Prep</div>", unsafe_allow_html=True)
-            col_a, col_b, col_c = st.columns([3, 2, 1])
-            with col_a:
-                options = {f"{r['title']} — {r['company']}": r["id"] for _, r in tdf.iterrows()}
-                selected_label = st.selectbox("Select application", list(options.keys()), label_visibility="collapsed")
-            with col_b:
-                new_stage = st.selectbox("Move to", ["saved", "applied", "interview", "offer", "rejected"], label_visibility="collapsed")
-            with col_c:
-                if st.button("Update", use_container_width=True):
-                    update_job_status(options[selected_label], new_stage)
-                    st.toast(f"Moved to {new_stage}!", icon="📋")
-                    st.rerun()
+        st.divider()
+        daily_scenario = get_daily_thinking_scenario(drill.get("drill_date"))
+        thinking_q = drill.get("thinking_prompt") or daily_scenario["prompt"]
+        rubric_text = drill.get("thinking_rubric") or daily_scenario["rubric"]
 
-            selected_id = options[selected_label]
-            selected_row = tdf[tdf["id"] == selected_id].iloc[0]
+        st.markdown(f"### 🧠 Analytical Thinking Prompt ({daily_scenario['category']})")
+        st.write(thinking_q)
 
-            with st.expander(f"🎯 Interview Prep & Notes — {selected_row['company']}", expanded=True):
-                p1, p2 = st.columns(2)
-                with p1:
-                    st.markdown("**Tailored Practice Questions:**")
-                    for q in build_interview_questions(selected_row["title"], selected_row["matched_skills"]):
-                        st.markdown(f"- {q}")
-                with p2:
-                    int_date = st.date_input("Interview Date (session note)", value=datetime.date.today(), key=f"dt_{selected_id}")
-                    recruiter_notes = st.text_area(
-                        "Recruiter / Follow-Up Notes (local scratchpad)",
-                        placeholder=f"e.g. Sent LinkedIn note to hiring manager for {selected_row['title']}...",
-                        height=110,
-                        key=f"notes_{selected_id}",
-                    )
-                    if recruiter_notes:
-                        st.caption(f"Draft saved in session for interview on {int_date.strftime('%b %d, %Y')}.")
+        saved_thought = drill.get("thinking_answer") or ""
+        user_thought = st.text_area(
+            "How would you handle this?",
+            value=saved_thought,
+            height=130,
+            placeholder="1. Check data quality...\n2. Segment the metric...\n3. Recommend an action...",
+            key=f"thinking_input_{drill['id']}",
+        )
 
-# ==========================================
-# TAB 3: INSIGHTS & LINKEDIN BUILD-IN-PUBLIC
-# ==========================================
-with tab_insights:
-    if df.empty:
-        st.info("Add or sync jobs to unlock analytics.")
+        if st.button("💾 Save Answer & Complete Prompt", use_container_width=True, key=f"save_thinking_{drill['id']}"):
+            supabase.table("daily_drills").update({
+                "thinking_prompt": thinking_q,
+                "thinking_answer": user_thought,
+                "thinking_rubric": rubric_text,
+                "thinking_completed": bool(user_thought.strip()),
+            }).eq("id", drill["id"]).execute()
+            st.rerun()
+
+        if saved_thought.strip() or drill.get("thinking_completed"):
+            st.success(f"✅ Logged! Thinking Streak: {thinking_streak} day{'s' if thinking_streak != 1 else ''}")
+            with st.expander("✅ Compare Against Strong Analyst Framework", expanded=True):
+                st.markdown(rubric_text)
     else:
-        col_left, col_right = st.columns(2)
+        st.info("No drill loaded yet for today.")
 
-        with col_left:
-            st.markdown("<div class='section-title'>Application Funnel</div>", unsafe_allow_html=True)
+# ==========================================
+# TAB 3: APPLIED CRM + PLOTLY ANALYTICS + LINKEDIN POST
+# ==========================================
+with tab3:
+    applied_jobs = list(applied_jobs_all)
+    stages = ["Applied", "Screening", "Interviewing", "Offer", "Rejected"]
+
+    with st.expander("➕ Add Job Applied From Outside Source", expanded=False):
+        with st.form("add_external_job_form", clear_on_submit=True):
+            fc1, fc2 = st.columns(2)
+            with fc1:
+                ext_title = st.text_input("Job Title *", placeholder="e.g. Reporting Analysis & Delivery Specialist")
+                ext_location = st.text_input("Location", value="Remote")
+                ext_source = st.selectbox(
+                    "Source Platform",
+                    ["Direct / Company Site", "LinkedIn", "Indeed", "Referral", "Other"],
+                )
+            with fc2:
+                ext_company = st.text_input("Company *", placeholder="e.g. SKYGEN USA")
+                ext_stage = st.selectbox("Pipeline Stage", stages, index=0)
+                ext_url = st.text_input("Job Posting URL", placeholder="https://...")
+
+            ext_desc = st.text_area(
+                "Job Description (optional — powers Tailor & Prep + Skill Analytics)",
+                height=100,
+                placeholder="Paste responsibilities / skills here...",
+            )
+            ext_notes = st.text_input(
+                "Recruiter / Interview Notes",
+                placeholder="e.g. Interview scheduled for tomorrow at 10am...",
+            )
+
+            submitted = st.form_submit_button("💾 Add to Applied Tracker", type="primary", use_container_width=True)
+            if submitted:
+                if not ext_title.strip() or not ext_company.strip():
+                    st.warning("Please enter both a **Job Title** and **Company**.")
+                else:
+                    try:
+                        payload = {
+                            "title": ext_title.strip(),
+                            "company": ext_company.strip(),
+                            "location": ext_location.strip() or "Remote",
+                            "apply_url": ext_url.strip() or "https://www.google.com",
+                            "source_platform": ext_source,
+                            "status": "applied",
+                            "stage": ext_stage,
+                            "applied_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                            "description": ext_desc.strip(),
+                            "notes": ext_notes.strip(),
+                        }
+                        supabase.table("jobs").insert(payload).execute()
+                        fetch_jobs_by_status.clear()
+                        st.toast(f"Added {ext_title.strip()}!", icon="✅")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Supabase error: {e}")
+
+    if not applied_jobs:
+        st.info("Jobs you swipe right on and mark as applied will appear here.")
+    else:
+        total_applied = len(applied_jobs)
+        active_count = sum(1 for j in applied_jobs if (j.get("stage") or "Applied") != "Rejected")
+        interview_count = sum(1 for j in applied_jobs if (j.get("stage") or "") in ("Screening", "Interviewing", "Offer"))
+        resp_rate = round((interview_count / total_applied) * 100, 1) if total_applied else 0.0
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Applied", total_applied)
+        m2.metric("Active", active_count)
+        m3.metric("Interviews", interview_count)
+        m4.metric("Response %", f"{resp_rate}%")
+
+        with st.expander("📊 Plotly Analytics & Build-in-Public Post", expanded=False):
+            source_stats: dict[str, dict[str, int]] = {}
+            skill_counter: Counter = Counter()
+            for j in applied_jobs:
+                src = j.get("source_platform") or "Direct / Feed"
+                source_stats.setdefault(src, {"Applied": 0, "Interviews": 0})
+                source_stats[src]["Applied"] += 1
+                if (j.get("stage") or "") in ("Screening", "Interviewing", "Offer"):
+                    source_stats[src]["Interviews"] += 1
+                j_skills, _ = compute_skills_and_flags(j)
+                skill_counter.update(j_skills)
+
             stage_counts = {
-                "New": int((df["status"] == "new").sum()),
-                "Saved": int((df["status"] == "saved").sum()),
-                "Applied": int(df["status"].isin(["applied", "interview", "offer"]).sum()),
-                "Interview": int(df["status"].isin(["interview", "offer"]).sum()),
-                "Offer": int((df["status"] == "offer").sum()),
+                "New": len(new_jobs_all),
+                "Applied": total_applied,
+                "Screening": sum(1 for j in applied_jobs if (j.get("stage") or "") == "Screening"),
+                "Interviewing": sum(1 for j in applied_jobs if (j.get("stage") or "") == "Interviewing"),
+                "Offer": sum(1 for j in applied_jobs if (j.get("stage") or "") == "Offer"),
             }
             fig_funnel = go.Figure(go.Funnel(
                 y=list(stage_counts.keys()),
                 x=list(stage_counts.values()),
                 marker={"color": ["#38bdf8", "#818cf8", "#14b8a6", "#f59e0b", "#10b981"]},
             ))
-            fig_funnel.update_layout(margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color="#e2e8f0", height=300)
+            fig_funnel.update_layout(
+                margin=dict(l=8, r=8, t=10, b=8),
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                font_color="#e2e8f0",
+                height=240,
+            )
             st.plotly_chart(fig_funnel, use_container_width=True)
 
-        with col_right:
-            st.markdown("<div class='section-title'>Top Requested Skills</div>", unsafe_allow_html=True)
-            skill_counts = {}
-            for skills in df["matched_skills"]:
-                for s in skills:
-                    skill_counts[s] = skill_counts.get(s, 0) + 1
-            if skill_counts:
-                sdf = pd.DataFrame(list(skill_counts.items()), columns=["Skill", "Count"]).sort_values("Count", ascending=True)
-                fig_skills = px.bar(sdf, x="Count", y="Skill", orientation="h", color_discrete_sequence=["#14b8a6"])
-                fig_skills.update_layout(margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color="#e2e8f0", height=300)
+            if skill_counter:
+                sdf = pd.DataFrame(skill_counter.most_common(8), columns=["Skill", "Count"]).sort_values("Count", ascending=True)
+                fig_skills = px.bar(sdf, x="Count", y="Skill", orientation="h", color_discrete_sequence=["#14b8a6"], title="Top Requested Skills")
+                fig_skills.update_layout(
+                    margin=dict(l=8, r=8, t=30, b=8),
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    font_color="#e2e8f0",
+                    height=240,
+                )
                 st.plotly_chart(fig_skills, use_container_width=True)
-            else:
-                st.caption("Skill tags will appear as jobs sync.")
 
-        st.markdown("<div class='section-title'>Jobs by Source Feed</div>", unsafe_allow_html=True)
-        src_df = df["source_platform"].value_counts().reset_index()
-        src_df.columns = ["Source", "Jobs"]
-        fig_src = px.bar(src_df, x="Source", y="Jobs", color_discrete_sequence=["#f43f5e"])
-        fig_src.update_layout(margin=dict(l=10, r=10, t=10, b=10), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color="#e2e8f0", height=260)
-        st.plotly_chart(fig_src, use_container_width=True)
+            src_df = pd.DataFrame([{"Source": k, "Applied": v["Applied"], "Interviews": v["Interviews"]} for k, v in source_stats.items()])
+            fig_src = px.bar(src_df, x="Source", y="Applied", color_discrete_sequence=["#f43f5e"], title="Applications by Source")
+            fig_src.update_layout(
+                margin=dict(l=8, r=8, t=30, b=8),
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                font_color="#e2e8f0",
+                height=220,
+            )
+            st.plotly_chart(fig_src, use_container_width=True)
 
-        st.divider()
-        st.markdown("<div class='section-title'>📣 LinkedIn 'Build in Public' Post & Screenshot Checklist</div>", unsafe_allow_html=True)
-        top_skill = max(skill_counts, key=skill_counts.get) if skill_counts else "SQL"
-        top_skill_pct = (skill_counts.get(top_skill, 0) / len(df) * 100) if skill_counts else 0
-        post_text = (
-            f"Instead of endlessly refreshing job boards, I built my own data pipeline to hunt for junior analyst roles 🚀\n\n"
-            f"Meet Analyst Launchpad — automated with Python, Supabase (PostgreSQL), GitHub Actions, Plotly & Streamlit.\n\n"
-            f"What it's pulled so far:\n"
-            f"• {len(df)} junior/entry-level analyst postings across {df['source_platform'].nunique()} automated feeds (Adzuna, Greenhouse, Lever, Ashby & more)\n"
-            f"• {top_skill} shows up in {top_skill_pct:.0f}% of live descriptions\n"
-            f"• {no_deg_count} postings included explicit 'no-degree / equivalent experience' signals\n\n"
-            f"It scores every role against my stack, generates a tailored cover letter PDF in one click, and tracks my application funnel.\n\n"
-            f"If you're hiring a hungry junior analyst who loves turning messy data into clean tools, let's connect! Portfolio on Kaggle: {CANDIDATE_KAGGLE}\n\n"
-            f"#DataAnalytics #SQL #Python #Streamlit #BuildInPublic #EntryLevelJobs"
-        )
-        st.text_area("Copy & paste straight to LinkedIn:", post_text, height=230)
+            top_skill = skill_counter.most_common(1)[0][0] if skill_counter else "SQL"
+            post_text = (
+                f"Instead of endlessly refreshing job boards, I built my own data pipeline to hunt for junior analyst roles 🚀\n\n"
+                f"Analyst Launchpad — built with Python, Supabase (PostgreSQL), GitHub Actions, Plotly & Streamlit.\n\n"
+                f"• {len(new_jobs_all) + total_applied} tracked roles across automated feeds (Adzuna, Greenhouse, Lever, Ashby & more)\n"
+                f"• Top requested skill in my pipeline: {top_skill}\n"
+                f"• {no_deg_total} open roles flagged with 'no-degree / equivalent experience' signals\n\n"
+                f"Portfolio on Kaggle: https://www.kaggle.com/christophertautimez\n"
+                f"#DataAnalytics #SQL #Python #Streamlit #BuildInPublic"
+            )
+            st.text_area("📣 LinkedIn 'Build in Public' Post (Copy & Paste):", value=post_text, height=190)
+
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        for job in applied_jobs:
+            current_stage = job.get("stage") if job.get("stage") in stages else "Applied"
+            applied_stamp = job.get("applied_at") or job.get("created_at")
+            needs_followup = False
+            days_ago = 0
+            if applied_stamp:
+                try:
+                    dt = datetime.datetime.fromisoformat(applied_stamp.replace("Z", "+00:00"))
+                    days_ago = max(0, (now_utc - dt).days)
+                    if current_stage == "Applied" and days_ago >= 7:
+                        needs_followup = True
+                except Exception:
+                    pass
+
+            with st.container(border=True):
+                if needs_followup:
+                    st.warning(f"⏰ Follow Up Today ({days_ago}d since applying)")
+                st.subheader(f"{job['title']} — {job['company']}")
+                st.caption(f"{job.get('location', 'Remote')} • Applied {days_ago}d ago • Stage: **{current_stage}**")
+
+                s_col, l_col = st.columns([1, 1])
+                with s_col:
+                    new_stage = st.selectbox(
+                        "Pipeline Stage",
+                        stages,
+                        index=stages.index(current_stage),
+                        key=f"stage_{job['id']}",
+                    )
+                with l_col:
+                    st.write("")
+                    st.write("")
+                    st.link_button("View Posting ↗", job["apply_url"], use_container_width=True)
+
+                note_val = st.text_input(
+                    "Recruiter / Interview Notes",
+                    value=job.get("notes") or "",
+                    placeholder="e.g. Phone screen Friday 10am with Sarah...",
+                    key=f"note_{job['id']}",
+                )
+
+                if new_stage != current_stage or note_val != (job.get("notes") or ""):
+                    if st.button("💾 Save Update", key=f"save_{job['id']}", use_container_width=True):
+                        try:
+                            supabase.table("jobs").update(
+                                {"stage": new_stage, "notes": note_val}
+                            ).eq("id", job["id"]).execute()
+                            fetch_jobs_by_status.clear()
+                            st.toast("Saved update!", icon="✅")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Supabase error: {e}")
+
+                with st.expander("📩 One-Click Follow-Up Message (Email / LinkedIn)"):
+                    st.text_area(
+                        "Follow-Up Template",
+                        value=generate_followup_message(job, days_ago),
+                        height=175,
+                        key=f"fu_{job['id']}",
+                    )
+
+                with st.expander("✍️ View / Copy Tailored Cover Letter"):
+                    st.text_area(
+                        "Cover Letter",
+                        value=generate_cover_letter(job),
+                        height=220,
+                        key=f"cl_{job['id']}",
+                    )
+
+# ==========================================
+# TAB 4: ORIGINAL TAILOR & PREP
+# ==========================================
+with tab4:
+    st.subheader("🎯 Dynamic Resume Matcher & Interview Prep")
+    source_mode = st.radio(
+        "Target Job Source",
+        ["Pick from Saved / New Jobs", "Paste Any Job Description"],
+        horizontal=True,
+    )
+
+    target_title = "Junior Data Analyst"
+    target_company = "Target Company"
+    target_jd = ""
+
+    if source_mode == "Pick from Saved / New Jobs":
+        job_choices = (applied_jobs_all + new_jobs_all)[:80]
+        if not job_choices:
+            st.info("No saved or new jobs found yet. Switch to 'Paste Any Job Description' or run a sync.")
+        else:
+            labels = [
+                f"{'✅' if j.get('status') == 'applied' else '🆕'} {j['title']} — {j['company']}"
+                for j in job_choices
+            ]
+            picked_idx = st.selectbox("Select Job", range(len(labels)), format_func=lambda i: labels[i])
+            chosen_job = job_choices[picked_idx]
+            target_title = chosen_job.get("title") or target_title
+            target_company = chosen_job.get("company") or target_company
+            target_jd = chosen_job.get("description") or ""
+    else:
+        c_title, c_comp = st.columns(2)
+        with c_title:
+            target_title = st.text_input("Job Title", value="Junior Data Analyst")
+        with c_comp:
+            target_company = st.text_input("Company", value="")
+        target_jd = st.text_area("Paste Job Description", height=160, placeholder="Paste responsibilities and requirements here...")
+
+    if target_jd.strip():
+        kit = build_tailored_kit(target_title, target_company, target_jd)
+        st.success(f"**Detected Track:** {kit['focus_label']}")
+
+        safe_company = re.sub(r"[^A-Za-z0-9]+", "_", target_company or "Tailored").strip("_")
+        pdf_filename = f"Christopher_Tautimez_Cordova_Resume_{safe_company}.pdf"
+        pdf_bytes = generate_tailored_resume_pdf(target_title, target_company, kit)
+        b64_pdf = base64.b64encode(pdf_bytes).decode("utf-8")
+
         st.markdown(
-            "**3 Screenshots to Attach:**\n"
-            "1. **Swipe Deck** showing the Top KPI Ribbon + a high-scoring job card.\n"
-            "2. **Insights Tab** showing the Plotly Application Funnel & Top Requested Skills bar chart.\n"
-            "3. **GitHub Actions** showing your green twice-daily `Daily Job Sync` run."
+            f"""
+            <div style="display:flex; gap:10px; margin: 10px 0;">
+              <a href="data:application/pdf;base64,{b64_pdf}" download="{pdf_filename}"
+                 style="flex:1; text-align:center; background:#22c55e; color:#052e16; padding:12px;
+                        border-radius:10px; font-weight:700; text-decoration:none;">
+                📥 Save PDF to Files
+              </a>
+              <a href="data:application/pdf;base64,{b64_pdf}" target="_blank" rel="noopener"
+                 style="flex:1; text-align:center; background:#38bdf8; color:#082f49; padding:12px;
+                        border-radius:10px; font-weight:700; text-decoration:none;">
+                👁️ Preview in New Tab ↗
+              </a>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
-# ==========================================
-# TAB 4: ADD EXTERNAL JOB
-# ==========================================
-with tab_add:
-    st.markdown("<div class='section-title'>Log an External Job (Indeed, LinkedIn, Referral)</div>", unsafe_allow_html=True)
-    with st.form("add_external_form", clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        with c1:
-            ex_title = st.text_input("Job Title *")
-            ex_company = st.text_input("Company *")
-            ex_loc = st.text_input("Location", value="Remote")
-        with c2:
-            ex_url = st.text_input("Job Posting URL *")
-            ex_source = st.selectbox("Source", ["Indeed", "LinkedIn", "Company Site", "Referral", "Other"])
-            ex_status = st.selectbox("Initial Status", ["applied", "saved", "interview"])
-        ex_desc = st.text_area("Notes / Description (optional)", height=120)
-        submitted = st.form_submit_button("💾 Save to Tracker", type="primary")
-        if submitted:
-            if not (ex_title and ex_company and ex_url):
-                st.warning("Title, Company, and URL are required.")
-            else:
-                dedup_key = hashlib.sha256(f"{ex_title}|{ex_company}|{ex_url}".encode()).hexdigest()[:24]
-                supabase.table("jobs").upsert({
-                    "dedup_key": dedup_key,
-                    "title": ex_title.strip(),
-                    "company": ex_company.strip(),
-                    "location": ex_loc.strip(),
-                    "apply_url": ex_url.strip(),
-                    "description": ex_desc.strip(),
-                    "source_platform": ex_source,
-                    "status": ex_status,
-                    "matched_skills": [],
-                    "work_flags": [],
-                    "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                }, on_conflict="dedup_key").execute()
-                load_jobs.clear()
-                st.toast(f"Added {ex_title} at {ex_company}!", icon="✅")
+        cl_pdf_bytes = generate_cover_letter_pdf({
+            "title": target_title,
+            "company": target_company,
+            "description": target_jd,
+        })
+        st.download_button(
+            "✉️ Download Matching Cover Letter PDF",
+            data=cl_pdf_bytes,
+            file_name=f"Christopher_Tautimez_Cordova_Cover_Letter_{safe_company}.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
+
+        if kit["detected_skills"]:
+            st.markdown("**🔑 Matched ATS Keywords:** " + " • ".join(f"`{s}`" for s in kit["detected_skills"]))
+
+        st.markdown("### 1. Tailored Professional Summary")
+        st.text_area("Copy Summary into Resume:", value=kit["summary"], height=120, key="tailored_summary_box")
+
+        st.markdown("### 2. Top Ranked Resume Bullets for This Role")
+        formatted_bullets = "\n".join(f"• {b['bullet']}" for b in kit["top_bullets"])
+        for b in kit["top_bullets"]:
+            st.markdown(f"- **[{b['project']}]** {b['bullet']}")
+        st.text_area("Copy Top 6 Bullets:", value=formatted_bullets, height=170, key="tailored_bullets_box")
+
+        st.markdown("### 3. Role-Specific Interview Prep")
+        with st.expander("🗣️ Behavioral STAR Stories (Anchored in Your Experience)", expanded=True):
+            for st_item in kit["star_stories"]:
+                st.markdown(f"**Q: {st_item['prompt']}**")
+                st.text(st_item["star"])
+                st.divider()
+
+        with st.expander("💻 Likely Technical & SQL Questions"):
+            for tq in kit["tech_questions"]:
+                st.markdown(f"- {tq}")
+    else:
+        st.caption("Select a job above or paste a job description to generate tailored bullets, a custom PDF resume, and interview prep.")
