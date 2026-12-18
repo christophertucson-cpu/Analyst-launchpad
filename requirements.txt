@@ -1,5 +1,4 @@
 streamlit
 supabase
-requests
-fpdf2
-pypdf
+pandas
+plotly
