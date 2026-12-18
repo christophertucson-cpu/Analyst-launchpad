@@ -8,20 +8,10 @@ import requests
 from supabase import create_client
 
 SUPABASE_URL = os.environ["SUPABASE_URL"]
-SUPABASE_KEY = (
-    os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
-    or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
-    or os.environ.get("SUPABASE_KEY")
-    or os.environ.get("SUPABASE_ANON_KEY")
-)
-if not SUPABASE_KEY:
-    raise ValueError(
-        "Missing Supabase key! Add SUPABASE_SERVICE_ROLE_KEY, SUPABASE_PUBLISHABLE_KEY, SUPABASE_KEY, or SUPABASE_ANON_KEY in GitHub Secrets."
-    )
-
-RAPIDAPI_KEY = os.environ.get("RAPIDAPI_KEY", "")
+SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"]
 ADZUNA_APP_ID = os.environ.get("ADZUNA_APP_ID", "")
 ADZUNA_APP_KEY = os.environ.get("ADZUNA_APP_KEY", "")
+RAPIDAPI_KEY = os.environ.get("RAPIDAPI_KEY", "")
 
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
@@ -406,7 +396,7 @@ def fetch_lever() -> list[dict]:
 
 
 def fetch_adzuna() -> list[dict]:
-    """Optional free-tier Adzuna US API."""
+    """Free-tier Adzuna US API."""
     if not (ADZUNA_APP_ID and ADZUNA_APP_KEY):
         return []
     jobs = []
