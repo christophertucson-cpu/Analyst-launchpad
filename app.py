@@ -290,7 +290,6 @@ def fetch_jobs_by_status(status: str, limit: int = 120) -> list[dict]:
     )
     return res.data or []
 
-
 SKILL_CHECKS = {
     "SQL": r"\bsql\b",
     "BigQuery": r"\bbigquery\b",
@@ -525,7 +524,6 @@ PANDAS_DRILLS = [
         "csv": "loan_id,grade,defaulted\n1,A,0\n2,A,0\n3,B,1\n4,B,0\n5,C,1\n6,C,1\n7,C,0",
     },
 ]
-
 
 def get_daily_thinking_scenario(drill_date_str: str | None = None) -> dict:
     if drill_date_str:
@@ -1078,7 +1076,16 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
       .company {{ font-size: 14.5px; color: #94a3b8; margin-bottom: 10px; font-weight: 500; }}
       .salary {{ font-size: 19px; font-weight: 700; color: #4ade80; margin-bottom: 10px; }}
       .skills-line {{ font-size: 12.5px; color: #7dd3fc; margin-bottom: 10px; font-weight: 600; }}
-      .desc {{ font-size: 13.5px; line-height: 1.48; color: #cbd5e1; max-height: 145px; overflow-y: auto; }}
+      .desc {{
+        font-size: 13.5px;
+        line-height: 1.48;
+        color: #cbd5e1;
+        max-height: 145px;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
+        padding-right: 4px;
+      }}
       .stamp {{
         position: absolute; top: 20px; padding: 6px 14px; border-radius: 10px;
         font-size: 22px; font-weight: 800; letter-spacing: 1px; opacity: 0; pointer-events: none;
@@ -1165,8 +1172,17 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
           }}
 
           const job = jobs[index];
-          const salMin = Number(job.salary_min || 47000).toLocaleString();
-          const salMax = Number(job.salary_max || job.salary_min || 47000).toLocaleString();
+          const hasMin = Number(job.salary_min || 0) > 0;
+          const hasMax = Number(job.salary_max || 0) > 0;
+          let salaryText = "Salary Unlisted";
+          if (hasMin && hasMax) {{
+            salaryText = `$${{Number(job.salary_min).toLocaleString()}} – $${{Number(job.salary_max).toLocaleString()}} / yr`;
+          }} else if (hasMax) {{
+            salaryText = `Up to $${{Number(job.salary_max).toLocaleString()}} / yr`;
+          }} else if (hasMin) {{
+            salaryText = `From $${{Number(job.salary_min).toLocaleString()}} / yr`;
+          }}
+
           const expLabel = job.experience_required || "0–1 Yr Filter";
           const skills = job._skills || [];
           const flags = job._flags || [];
@@ -1195,7 +1211,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
                   </div>
                   <h2>${{job.title}}</h2>
                   <div class="company">${{job.company}}</div>
-                  <div class="salary">$${{salMin}} – $${{salMax}} / yr</div>
+                  <div class="salary">${{salaryText}}</div>
                   <div class="skills-line">${{skillsText}}</div>
                   <div class="desc" style="max-height: 115px;">${{desc}}</div>
                 </div>
@@ -1225,7 +1241,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
                 </div>
                 <h2>${{job.title}}</h2>
                 <div class="company">${{job.company}}</div>
-                <div class="salary">$${{salMin}} – $${{salMax}} / yr</div>
+                <div class="salary">${{salaryText}}</div>
                 <div class="skills-line">${{skillsText}}</div>
                 <div class="desc">${{desc}}</div>
               </div>
@@ -1263,29 +1279,64 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
           const card = document.getElementById("card");
           const nopeStamp = document.getElementById("stamp-nope");
           const applyStamp = document.getElementById("stamp-apply");
-          let startX = 0, currentX = 0, dragging = false;
+          let startX = 0, startY = 0, currentX = 0;
+          let dragging = false, lockedHorizontal = false, ignoreSwipe = false;
 
           card.addEventListener("touchstart", (e) => {{
-            startX = e.touches[0].clientX; dragging = true; card.classList.add("dragging");
+            if (e.target.closest(".desc, .cl-box, button, a")) {{
+              ignoreSwipe = true;
+              return;
+            }}
+            ignoreSwipe = false;
+            lockedHorizontal = false;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            currentX = 0;
+            dragging = true;
+            card.classList.add("dragging");
           }}, {{ passive: true }});
+
           card.addEventListener("touchmove", (e) => {{
-            if (!dragging) return;
-            currentX = e.touches[0].clientX - startX;
+            if (!dragging || ignoreSwipe) return;
+            const dx = e.touches[0].clientX - startX;
+            const dy = e.touches[0].clientY - startY;
+
+            if (!lockedHorizontal) {{
+              if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) {{
+                dragging = false;
+                card.classList.remove("dragging");
+                card.style.transform = "";
+                return;
+              }}
+              if (Math.abs(dx) > 10) {{
+                lockedHorizontal = true;
+              }}
+            }}
+
+            if (!lockedHorizontal) return;
+            currentX = dx;
             card.style.transform = `translateX(${{currentX}}px) rotate(${{currentX * 0.05}}deg)`;
             if (nopeStamp) nopeStamp.style.opacity = currentX < -30 ? Math.min(1, (-currentX - 30) / 80) : 0;
             if (applyStamp) applyStamp.style.opacity = currentX > 30 ? Math.min(1, (currentX - 30) / 80) : 0;
           }}, {{ passive: true }});
+
           card.addEventListener("touchend", () => {{
-            if (!dragging) return;
-            dragging = false; card.classList.remove("dragging");
-            if (currentX < -95) swipeLeft();
-            else if (!isDetail && currentX > 95) swipeRight();
+            if (!dragging || ignoreSwipe) {{
+              dragging = false;
+              ignoreSwipe = false;
+              return;
+            }}
+            dragging = false;
+            card.classList.remove("dragging");
+            if (lockedHorizontal && currentX < -95) swipeLeft();
+            else if (!isDetail && lockedHorizontal && currentX > 95) swipeRight();
             else {{
               card.style.transform = "";
               if (nopeStamp) nopeStamp.style.opacity = 0;
               if (applyStamp) applyStamp.style.opacity = 0;
             }}
             currentX = 0;
+            lockedHorizontal = false;
           }});
         }}
         render();
@@ -1294,7 +1345,6 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     </html>
     """
     components.html(html_code, height=850, scrolling=True)
-
 
 def run_sqlite_drill(csv_text: str, user_sql: str):
     conn = sqlite3.connect(":memory:")
@@ -1400,7 +1450,7 @@ st.markdown(
 tab1, tab2, tab3, tab4 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅ Applied", "🎯 Tailor & Prep"])
 
 # ==========================================
-# TAB 1: ORIGINAL SWIPE DECK + NO-DEGREE FILTER
+# TAB 1: SWIPE DECK + NO-DEGREE FILTER
 # ==========================================
 with tab1:
     c1, c2 = st.columns([2, 1])
@@ -1467,7 +1517,7 @@ with tab1:
         render_swipe_deck(SUPABASE_URL, SUPABASE_KEY, jobs)
 
 # ==========================================
-# TAB 2: ORIGINAL DAILY DRILL (SQL + THINKING + PYTHON/PANDAS)
+# TAB 2: DAILY DRILL (SQL + THINKING + PYTHON/PANDAS)
 # ==========================================
 with tab2:
     today_iso = datetime.date.today().isoformat()
@@ -1874,7 +1924,7 @@ with tab3:
                     )
 
 # ==========================================
-# TAB 4: ORIGINAL TAILOR & PREP
+# TAB 4: TAILOR & PREP
 # ==========================================
 with tab4:
     st.subheader("🎯 Dynamic Resume Matcher & Interview Prep")
