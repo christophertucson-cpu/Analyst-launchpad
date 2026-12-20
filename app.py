@@ -2,6 +2,7 @@ import base64
 from collections import Counter
 import csv
 import datetime
+import html
 import io
 import json
 import os
@@ -279,7 +280,7 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
 @st.cache_data(ttl=180, show_spinner=False)
-def fetch_jobs_by_status(status: str, limit: int = 120) -> list[dict]:
+def fetch_jobs_by_status(status: str, limit: int = 150) -> list[dict]:
     res = (
         supabase.table("jobs")
         .select("*")
@@ -289,6 +290,7 @@ def fetch_jobs_by_status(status: str, limit: int = 120) -> list[dict]:
         .execute()
     )
     return res.data or []
+
 
 SKILL_CHECKS = {
     "SQL": r"\bsql\b",
@@ -313,6 +315,88 @@ FLAG_CHECKS = {
     "Part-Time": r"\bpart[-\s]?time\b",
     "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught)\b",
 }
+
+# --- SMART JOB FILTER PATTERNS (LOCATION, EXPERIENCE, DEGREE, SALARY) ---
+US_SIGNAL_RE = re.compile(
+    r"(?:\b(?:united\s+states|u\.s\.a?\.?|usa|us\s+remote|remote\s*[-–—(]?\s*us|north\s+america|worldwide|anywhere|global)\b"
+    r"|,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b"
+    r"|\b(?:arizona|tucson|phoenix|maine|portland|california|texas|new\s+york|florida|illinois|washington|colorado|massachusetts|georgia|virginia|ohio|michigan|utah)\b)",
+    re.IGNORECASE,
+)
+
+NON_US_LOCATION_RE = re.compile(
+    r"\b(?:china|shanghai|beijing|shenzhen|hong\s+kong|singapore|taiwan|japan|tokyo|korea|seoul|"
+    r"india|bengaluru|bangalore|hyderabad|mumbai|pune|chennai|delhi|noida|gurgaon|"
+    r"united\s+kingdom|uk|england|london|manchester|scotland|edinburgh|ireland|dublin|"
+    r"europe|eu\b|emea|apac|latam|germany|berlin|munich|frankfurt|hamburg|france|paris|"
+    r"netherlands|amsterdam|spain|madrid|barcelona|italy|milan|poland|warsaw|krakow|"
+    r"portugal|lisbon|sweden|stockholm|switzerland|zurich|austria|vienna|belgium|brussels|"
+    r"canada|toronto|vancouver|montreal|ottawa|calgary|australia|sydney|melbourne|"
+    r"new\s+zealand|auckland|mexico|mexico\s+city|brazil|sao\s+paulo|argentina|buenos\s+aires|"
+    r"colombia|bogota|philippines|manila|israel|tel\s+aviv|uae|dubai|south\s+africa|nigeria|kenya|pakistan)\b",
+    re.IGNORECASE,
+)
+
+NON_US_WORK_AUTH_RE = re.compile(
+    r"\b(?:right\s+to\s+work\s+in\s+(?:china|hong\s+kong|singapore|the\s+uk|united\s+kingdom|canada|europe|eu|australia|india)|"
+    r"must\s+(?:reside|be\s+located|be\s+based)\s+in\s+(?:the\s+uk|united\s+kingdom|canada|europe|eu|germany|india|australia|emea|apac|latam))\b",
+    re.IGNORECASE,
+)
+
+SENIOR_TITLE_RE = re.compile(
+    r"\b(senior|sr\.?|lead|principal|staff|manager|director|head\s+of|vp|architect|ii|iii|iv|v|level\s+[2-9])\b",
+    re.IGNORECASE,
+)
+
+PREFERRED_SECTION_RE = re.compile(
+    r"\b(?:preferred\s+qualifications?|nice\s+to\s+have|bonus\s+points?|desired\s+qualifications?|"
+    r"what\s+will\s+make\s+you\s+stand\s+out|additional\s+qualifications?|"
+    r"while\s+it(?:'s|’s|\s+is)\s+not\s+required|added\s+plus\s+if\s+you)\b",
+    re.IGNORECASE,
+)
+
+WORD_NUMBERS = {
+    "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+
+EXP_DOMAIN_RE = re.compile(
+    r"(?<!for\s)(?<!past\s)(?<!last\s)(?<!over\s)(?<!within\s)(?<!next\s)"
+    r"(?:minimum\s+of\s+|at\s+least\s+)?"
+    r"(\d{1,2})\s*(?:\+|plus|\s*[-–—to]+\s*\d{1,2})?\s*(?:years?|yrs?)(?:'|’)?\s+"
+    r"(?:(?:of|in|as)\s+)?(?:[\w/,-]+\s+){0,5}"
+    r"(?:experience|exp\b|analytics|analytical|analysis|data|sql|python|bi\b|business\s+intelligence|"
+    r"strategy|operations|finance|financial|reporting|risk|fraud|compliance|product|insights|"
+    r"working|building|leading|managing|driving|hands[-\s]?on|relevant|related|professional|industry|role)",
+    re.IGNORECASE,
+)
+
+EXP_COLON_RE = re.compile(
+    r"\bexperience\s*[:\-]\s*(\d{1,2})\s*(?:\+|plus|\s*[-–—to]+\s*\d{1,2})?\s*(?:years?|yrs?)",
+    re.IGNORECASE,
+)
+
+EXP_WORD_NUM_RE = re.compile(
+    r"\b(two|three|four|five|six|seven|eight|nine|ten)\s*(?:\+|or\s+more)?\s*(?:years?|yrs?)\s+"
+    r"(?:of\s+|in\s+)(?:[\w/,-]+\s+){0,4}"
+    r"(?:experience|analytics|analytical|data|strategy|operations|reporting|finance|risk|compliance|role)",
+    re.IGNORECASE,
+)
+
+DEGREE_MENTION_RE = re.compile(
+    r"\b(?:bachelor(?:'s|s)?(?:\s+degree)?|b\.s\.|b\.a\.|(?:bs|ba)\s+(?:degree|in\b|/\s*(?:bs|ba|ms))|"
+    r"4[-\s]?year\s+degree|undergraduate\s+degree|college\s+degree|"
+    r"master(?:'s|s)?(?:\s+degree)?|m\.s\.|m\.b\.a\.|ph\.?d\.?)\b",
+    re.IGNORECASE,
+)
+
+DEGREE_FLEXIBLE_RE = re.compile(
+    r"\b(?:preferred|plus|nice\s+to\s+have|desired|ideally|optional|not\s+required|no\s+degree|"
+    r"equivalent\s+(?:work\s+|practical\s+|professional\s+)?experience|in\s+lieu\s+of|"
+    r"combination\s+of\s+education|or\s+equivalent|bootcamp|certificate|self[-\s]?taught|"
+    r"associate(?:'s|s)?\s+degree|high\s+school|ged)\b",
+    re.IGNORECASE,
+)
 
 RESUME_BULLET_BANK = [
     {
@@ -525,6 +609,172 @@ PANDAS_DRILLS = [
     },
 ]
 
+
+def clean_html_text(raw_text: str) -> str:
+    if not raw_text:
+        return ""
+    nl = chr(10)
+    cleaned = html.unescape(raw_text)
+    cleaned = re.sub(r"</?(?:p|div|br|li|h[1-6]|tr)[^>]*>", nl, cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = re.sub(r"[ \t]+", " ", cleaned)
+    cleaned = re.sub(nl + r"{2,}", nl, cleaned)
+    return cleaned.strip()
+
+
+def is_us_or_remote_location(job: dict) -> bool:
+    loc = (job.get("location") or "").strip()
+    desc = clean_html_text(job.get("description") or "")
+    if loc and NON_US_LOCATION_RE.search(loc) and not US_SIGNAL_RE.search(loc):
+        return False
+    if desc and NON_US_WORK_AUTH_RE.search(desc) and not US_SIGNAL_RE.search(loc):
+        return False
+    return True
+
+
+def parse_experience_requirement(job: dict) -> tuple[int | None, str]:
+    """Returns (max_required_min_years_or_None, display_label)."""
+    title = job.get("title") or ""
+    if SENIOR_TITLE_RE.search(title):
+        return 5, "Senior / 5+ Yrs"
+
+    full_desc = clean_html_text(job.get("description") or "")
+    required_text = PREFERRED_SECTION_RE.split(full_desc, maxsplit=1)[0]
+
+    found_years: list[int] = []
+    for m in EXP_DOMAIN_RE.findall(required_text) + EXP_COLON_RE.findall(required_text):
+        val = int(m)
+        if val <= 15:
+            found_years.append(val)
+
+    for w in EXP_WORD_NUM_RE.findall(required_text):
+        found_years.append(WORD_NUMBERS[w.lower()])
+
+    if found_years:
+        req_yr = max(found_years)
+        if req_yr == 0:
+            return 0, "0-1 Yr / Entry"
+        if req_yr == 1:
+            return 1, "1 Yr"
+        return req_yr, f"{req_yr}+ Yrs"
+
+    if re.search(
+        r"\b(no\s+experience\s+required|0\s*[-–—to]+\s*1\s*years?|entry[-\s]?level|new\s+grad|trainee)\b",
+        f"{title} {required_text}",
+        re.IGNORECASE,
+    ):
+        return 0, "0-1 Yr / Entry"
+
+    if re.search(
+        r"\b(junior|jr\.?|associate|analyst\s*i\b|level\s*1|coordinator|assistant|specialist)\b",
+        title,
+        re.IGNORECASE,
+    ):
+        return 0, "Entry / Title Match"
+
+    return None, "Exp Unlisted"
+
+
+def classify_degree_requirement(job: dict) -> tuple[bool, str]:
+    """Returns (requires_degree: bool, badge_label: str)."""
+    clean = clean_html_text(job.get("description") or "")
+    if not clean or not DEGREE_MENTION_RE.search(clean):
+        return False, "No Degree Listed"
+
+    required_section = PREFERRED_SECTION_RE.split(clean, maxsplit=1)[0]
+    matches = list(DEGREE_MENTION_RE.finditer(required_section))
+    if not matches:
+        return False, "Degree Preferred Only"
+
+    for m in matches:
+        start = max(0, m.start() - 100)
+        end = min(len(required_section), m.end() + 150)
+        window = required_section[start:end]
+        if DEGREE_FLEXIBLE_RE.search(window):
+            return False, "No-Degree / Equiv OK"
+
+    return True, "Degree Required"
+
+
+def extract_salary_from_text(description: str) -> tuple[int | None, int | None, str | None]:
+    if not description:
+        return None, None, None
+
+    clean = re.sub(r"<[^>]+>", " ", html.unescape(description))
+    clean = (
+        clean.replace("\u00a0", " ")
+        .replace("&nbsp;", " ")
+        .replace("&ndash;", "-")
+        .replace("&mdash;", "-")
+    )
+
+    def _to_annual(raw: str) -> int | None:
+        s = raw.strip().lower().replace(",", "")
+        try:
+            if s.endswith("k"):
+                return int(round(float(s[:-1]) * 1000))
+            return int(round(float(s)))
+        except ValueError:
+            return None
+
+    # 1. Annual range: "$65,000 - $85,000", "$70k to $90k", "USD 75,000.00 - 95,000.00"
+    annual_range = re.search(
+        r"(?:\$|usd\s*\$?)\s*(\d{2,3}(?:,\d{3})+(?:\.\d{2})?|\d{2,3}\s*[kK])"
+        r"\s*(?:-|–|—|to)\s*"
+        r"(?:\$|usd\s*\$?)?\s*(\d{2,3}(?:,\d{3})+(?:\.\d{2})?|\d{2,3}\s*[kK])",
+        clean,
+        re.IGNORECASE,
+    )
+    if annual_range:
+        lo = _to_annual(annual_range.group(1))
+        hi = _to_annual(annual_range.group(2))
+        if lo and hi and 25000 <= min(lo, hi) and max(lo, hi) <= 350000:
+            lo, hi = min(lo, hi), max(lo, hi)
+            return lo, hi, f"${lo:,.0f} – ${hi:,.0f} / yr"
+
+    # 2. Hourly range: "$24 - $32 / hr", "$26.50 to $34.00 per hour"
+    hourly_range = re.search(
+        r"\$\s*(\d{2,3}(?:\.\d{1,2})?)\s*(?:-|–|—|to)\s*\$?\s*(\d{2,3}(?:\.\d{1,2})?)"
+        r"\s*(?:/\s*h(?:ou)?r|per\s+h(?:ou)?r|\bhr\b|\bhourly\b)",
+        clean,
+        re.IGNORECASE,
+    )
+    if hourly_range:
+        lo_h, hi_h = float(hourly_range.group(1)), float(hourly_range.group(2))
+        if 15 <= min(lo_h, hi_h) and max(lo_h, hi_h) <= 150:
+            lo_h, hi_h = min(lo_h, hi_h), max(lo_h, hi_h)
+            return (
+                int(round(lo_h * 2080)),
+                int(round(hi_h * 2080)),
+                f"${lo_h:g} – ${hi_h:g} / hr (~${int(lo_h * 2080):,}–${int(hi_h * 2080):,}/yr)",
+            )
+
+    # 3. Single annual figure near a pay keyword
+    single_annual = re.search(
+        r"(?:salary|compensation|base\s+pay|pay\s+range|starting\s+at|annual\s+pay)[^$]{0,45}"
+        r"\$\s*(\d{2,3}(?:,\d{3})+(?:\.\d{2})?|\d{2,3}\s*[kK])",
+        clean,
+        re.IGNORECASE,
+    )
+    if single_annual:
+        val = _to_annual(single_annual.group(1))
+        if val and 25000 <= val <= 350000:
+            return val, val, f"~${val:,.0f} / yr"
+
+    # 4. Single hourly rate: "$28.50/hr"
+    single_hourly = re.search(
+        r"\$\s*(\d{2,3}(?:\.\d{1,2})?)\s*(?:/\s*h(?:ou)?r|per\s+h(?:ou)?r|\bhourly\b)",
+        clean,
+        re.IGNORECASE,
+    )
+    if single_hourly:
+        val_h = float(single_hourly.group(1))
+        if 15 <= val_h <= 150:
+            return int(round(val_h * 2080)), int(round(val_h * 2080)), f"${val_h:g} / hr (~${int(val_h * 2080):,}/yr)"
+
+    return None, None, None
+
+
 def get_daily_thinking_scenario(drill_date_str: str | None = None) -> dict:
     if drill_date_str:
         try:
@@ -547,6 +797,10 @@ def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
     for k, pat in FLAG_CHECKS.items():
         if k not in computed_flags and re.search(pat, text, re.IGNORECASE):
             computed_flags.append(k)
+    requires_deg, deg_label = classify_degree_requirement(job)
+    if not requires_deg and deg_label in ("No-Degree / Equiv OK", "Degree Preferred Only"):
+        if "No-Degree Signal" not in computed_flags:
+            computed_flags.append("No-Degree Signal")
     if "Stretch Role (II)" not in computed_flags and re.search(r"\bii\b", job.get("title") or "", re.IGNORECASE):
         computed_flags.append("Stretch Role (II)")
     return computed_skills, computed_flags
@@ -554,7 +808,7 @@ def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
 
 def extract_resume_profile(uploaded_file) -> dict:
     reader = PdfReader(uploaded_file)
-    full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    full_text = chr(10).join(page.extract_text() or "" for page in reader.pages)
     skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, full_text, re.IGNORECASE)]
     domain_terms = set(
         re.findall(
@@ -838,7 +1092,7 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf.set_x(sx)
     pdf.set_font("Helvetica", "B", 8.2)
     pdf.set_text_color(*BODY)
-    pdf.multi_cell(sw, 3.8, "Google Data Analytics\nCertificate")
+    pdf.multi_cell(sw, 3.8, "Google Data Analytics" + chr(10) + "Certificate")
     pdf.set_x(sx)
     pdf.set_font("Helvetica", "", 7.8)
     pdf.set_text_color(*MUTED)
@@ -878,7 +1132,7 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf.set_x(sx)
     pdf.set_font("Helvetica", "", 7.8)
     pdf.set_text_color(*BODY)
-    pdf.multi_cell(sw, 3.8, "Tableau Desktop Specialist\nCoursework (2026)")
+    pdf.multi_cell(sw, 3.8, "Tableau Desktop Specialist" + chr(10) + "Coursework (2026)")
 
     pdf.set_y(content_top + 3)
 
@@ -990,11 +1244,12 @@ def generate_cover_letter_pdf(job: dict) -> bytes:
     pdf.set_text_color(*BODY)
 
     full_cl = generate_cover_letter(job)
-    parts = full_cl.split("\n\n", 1)
+    sep = chr(10) + chr(10)
+    parts = full_cl.split(sep, 1)
     body_text = parts[1] if len(parts) > 1 else full_cl
     body_text = body_text.replace("Christopher Tautimez Cordova", "").strip()
 
-    for para in body_text.split("\n\n"):
+    for para in body_text.split(sep):
         pdf.set_x(18)
         pdf.multi_cell(pdf.w - 36, 4.6, sanitize_pdf_text(para))
         pdf.ln(3.5)
@@ -1021,7 +1276,21 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
         override_pct = j.get("_override_match_pct")
         final_skills = override_skills if override_skills is not None else skills
         match_pct = override_pct if override_pct is not None else min(98, max(55, 50 + len(skills) * 8))
+
         copy_j = dict(j)
+        if not (copy_j.get("salary_min") or copy_j.get("salary_max")):
+            p_min, p_max, p_disp = extract_salary_from_text(copy_j.get("description") or "")
+            if p_min:
+                copy_j["salary_min"] = p_min
+            if p_max:
+                copy_j["salary_max"] = p_max
+            if p_disp:
+                copy_j["_salary_display"] = p_disp
+
+        if not copy_j.get("_exp_label"):
+            _, parsed_exp_label = parse_experience_requirement(copy_j)
+            copy_j["_exp_label"] = parsed_exp_label
+
         copy_j["_skills"] = final_skills
         copy_j["_flags"] = flags
         copy_j["_match_pct"] = match_pct
@@ -1080,7 +1349,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
         font-size: 13.5px;
         line-height: 1.48;
         color: #cbd5e1;
-        max-height: 145px;
+        max-height: 155px;
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
         touch-action: pan-y;
@@ -1174,16 +1443,18 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
           const job = jobs[index];
           const hasMin = Number(job.salary_min || 0) > 0;
           const hasMax = Number(job.salary_max || 0) > 0;
-          let salaryText = "Salary Unlisted";
-          if (hasMin && hasMax) {{
-            salaryText = `$${{Number(job.salary_min).toLocaleString()}} – $${{Number(job.salary_max).toLocaleString()}} / yr`;
-          }} else if (hasMax) {{
-            salaryText = `Up to $${{Number(job.salary_max).toLocaleString()}} / yr`;
-          }} else if (hasMin) {{
-            salaryText = `From $${{Number(job.salary_min).toLocaleString()}} / yr`;
+          let salaryText = job._salary_display || "Salary Unlisted";
+          if (!job._salary_display) {{
+            if (hasMin && hasMax) {{
+              salaryText = `$${{Number(job.salary_min).toLocaleString()}} – $${{Number(job.salary_max).toLocaleString()}} / yr`;
+            }} else if (hasMax) {{
+              salaryText = `Up to $${{Number(job.salary_max).toLocaleString()}} / yr`;
+            }} else if (hasMin) {{
+              salaryText = `From $${{Number(job.salary_min).toLocaleString()}} / yr`;
+            }}
           }}
 
-          const expLabel = job.experience_required || "0–1 Yr Filter";
+          const expLabel = job._exp_label || job.experience_required || "Exp Unlisted";
           const skills = job._skills || [];
           const flags = job._flags || [];
           const matchPct = job._match_pct || 70;
@@ -1213,7 +1484,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
                   <div class="company">${{job.company}}</div>
                   <div class="salary">${{salaryText}}</div>
                   <div class="skills-line">${{skillsText}}</div>
-                  <div class="desc" style="max-height: 115px;">${{desc}}</div>
+                  <div class="desc" style="max-height: 120px;">${{desc}}</div>
                 </div>
                 <div class="detail-actions">
                   <a class="action-btn primary" href="${{job.apply_url}}" target="_blank" rel="noopener">Open Job Posting & Apply ↗</a>
@@ -1346,6 +1617,7 @@ def render_swipe_deck(supabase_url: str, supabase_key: str, jobs: list):
     """
     components.html(html_code, height=850, scrolling=True)
 
+
 def run_sqlite_drill(csv_text: str, user_sql: str):
     conn = sqlite3.connect(":memory:")
     cur = conn.cursor()
@@ -1429,11 +1701,11 @@ with h_col2:
         st.toast("Cache refreshed!", icon="🔄")
         st.rerun()
 
-new_jobs_all = fetch_jobs_by_status("new", 120)
-applied_jobs_all = fetch_jobs_by_status("applied", 120)
+new_jobs_all = fetch_jobs_by_status("new", 150)
+applied_jobs_all = fetch_jobs_by_status("applied", 150)
 interviews_total = sum(1 for j in applied_jobs_all if (j.get("stage") or "") in ("Screening", "Interviewing", "Offer"))
 resp_pct = round((interviews_total / len(applied_jobs_all)) * 100, 1) if applied_jobs_all else 0.0
-no_deg_total = sum(1 for j in new_jobs_all if "No-Degree Signal" in compute_skills_and_flags(j)[1])
+no_deg_total = sum(1 for j in new_jobs_all if not classify_degree_requirement(j)[0])
 
 st.markdown(
     f"""
@@ -1450,7 +1722,7 @@ st.markdown(
 tab1, tab2, tab3, tab4 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅ Applied", "🎯 Tailor & Prep"])
 
 # ==========================================
-# TAB 1: SWIPE DECK + NO-DEGREE FILTER
+# TAB 1: SWIPE DECK + SMART FILTERS
 # ==========================================
 with tab1:
     c1, c2 = st.columns([2, 1])
@@ -1458,11 +1730,21 @@ with tab1:
         loc_filter = st.radio("Location", ["All", "Remote", "Tucson"], horizontal=True)
     with c2:
         fresh_only = st.toggle("Last 3 Days", value=False)
-    fc1, fc2 = st.columns(2)
+
+    exp_filter = st.radio(
+        "Experience Cap",
+        ["0–1 Yr Only", "Up to 2 Yrs", "All"],
+        horizontal=True,
+        index=0,
+    )
+
+    fc1, fc2, fc3 = st.columns(3)
     with fc1:
-        w2_only = st.toggle("Hide Contractor / 1099", value=False)
+        hide_bachelors = st.toggle("No Bachelor's Req", value=True)
     with fc2:
-        no_deg_only = st.toggle("No-Degree Signal Only", value=False)
+        us_only = st.toggle("US / Remote Only", value=True)
+    with fc3:
+        w2_only = st.toggle("Hide 1099", value=False)
 
     uploaded_resume = st.file_uploader(
         "📄 Upload Resume PDF to Rank & Filter Matching Jobs",
@@ -1482,6 +1764,8 @@ with tab1:
     jobs = list(new_jobs_all)
     if loc_filter != "All":
         jobs = [j for j in jobs if loc_filter.lower() in (j.get("location") or "").lower()]
+    if us_only:
+        jobs = [j for j in jobs if is_us_or_remote_location(j)]
     if fresh_only:
         cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)
         filtered_fresh = []
@@ -1495,15 +1779,25 @@ with tab1:
         jobs = filtered_fresh
     if w2_only:
         jobs = [j for j in jobs if "Contractor / 1099" not in compute_skills_and_flags(j)[1]]
-    if no_deg_only:
-        jobs = [j for j in jobs if "No-Degree Signal" in compute_skills_and_flags(j)[1]]
 
     scored_jobs = []
     for j in jobs:
+        min_yrs, exp_label = parse_experience_requirement(j)
+        if exp_filter == "0–1 Yr Only" and min_yrs is not None and min_yrs > 1:
+            continue
+        if exp_filter == "Up to 2 Yrs" and min_yrs is not None and min_yrs > 2:
+            continue
+
+        requires_degree, _ = classify_degree_requirement(j)
+        if hide_bachelors and requires_degree:
+            continue
+
         fit_pct, matched_list = score_job_against_resume(j, resume_profile)
         if strong_match_only and fit_pct < 70:
             continue
+
         j_copy = dict(j)
+        j_copy["_exp_label"] = exp_label
         j_copy["_override_match_pct"] = fit_pct
         j_copy["_override_skills"] = matched_list
         scored_jobs.append(j_copy)
@@ -1512,7 +1806,7 @@ with tab1:
     jobs = scored_jobs
 
     if not jobs:
-        st.info("No matching unreviewed jobs for these filters. Try widening your filter or check back after the next sync.")
+        st.info("No matching unreviewed jobs for these filters. Try widening your filter or run Daily Job Sync in GitHub Actions.")
     else:
         render_swipe_deck(SUPABASE_URL, SUPABASE_KEY, jobs)
 
@@ -1626,7 +1920,7 @@ with tab2:
                 )
 
             st.markdown("**💻 Live SQL Sandbox (`table: drill_data`)**")
-            default_query = "SELECT *\nFROM drill_data\nLIMIT 10;"
+            default_query = "SELECT *" + chr(10) + "FROM drill_data" + chr(10) + "LIMIT 10;"
             user_sql = st.text_area(
                 "Write your SQL query:",
                 value=default_query,
@@ -1695,7 +1989,7 @@ with tab2:
             "How would you handle this?",
             value=saved_thought,
             height=130,
-            placeholder="1. Check data quality...\n2. Segment the metric...\n3. Recommend an action...",
+            placeholder="1. Check data quality... 2. Segment the metric... 3. Recommend an action...",
             key=f"thinking_input_{drill['id']}",
         )
 
@@ -1848,7 +2142,7 @@ with tab3:
                 f"Analyst Launchpad — built with Python, Supabase (PostgreSQL), GitHub Actions, Plotly & Streamlit.\n\n"
                 f"• {len(new_jobs_all) + total_applied} tracked roles across automated feeds (Adzuna, Greenhouse, Lever, Ashby & more)\n"
                 f"• Top requested skill in my pipeline: {top_skill}\n"
-                f"• {no_deg_total} open roles flagged with 'no-degree / equivalent experience' signals\n\n"
+                f"• {no_deg_total} open roles flagged without a hard bachelor's degree requirement\n\n"
                 f"Portfolio on Kaggle: https://www.kaggle.com/christophertautimez\n"
                 f"#DataAnalytics #SQL #Python #Streamlit #BuildInPublic"
             )
@@ -2007,7 +2301,7 @@ with tab4:
         st.text_area("Copy Summary into Resume:", value=kit["summary"], height=120, key="tailored_summary_box")
 
         st.markdown("### 2. Top Ranked Resume Bullets for This Role")
-        formatted_bullets = "\n".join(f"• {b['bullet']}" for b in kit["top_bullets"])
+        formatted_bullets = chr(10).join(f"• {b['bullet']}" for b in kit["top_bullets"])
         for b in kit["top_bullets"]:
             st.markdown(f"- **[{b['project']}]** {b['bullet']}")
         st.text_area("Copy Top 6 Bullets:", value=formatted_bullets, height=170, key="tailored_bullets_box")
