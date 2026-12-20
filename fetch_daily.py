@@ -18,16 +18,16 @@ USAJOBS_EMAIL = os.environ.get("USAJOBS_EMAIL", "")
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 MIN_SALARY = 47000
-MAX_YEARS_EXPERIENCE = 1  # Strictly 0-1 year roles
+MAX_YEARS_EXPERIENCE = 3  # Wide net (0-3 yrs) into Supabase; app.py ranks 0-1 yr first
+
+NL = chr(10)
 
 FILTER_STATS = {
     "kept": 0,
     "dropped_title": 0,
     "dropped_not_fulltime": 0,
-    "dropped_not_remote": 0,
     "dropped_location": 0,
     "dropped_experience": 0,
-    "dropped_degree": 0,
     "dropped_salary": 0,
 }
 
@@ -157,9 +157,6 @@ EXCLUDE_TITLE_PATTERNS = [
     r"\bfreelance\b",
     r"\bper\s+diem\b",
     r"\bprn\b",
-    r"\bhybrid\b",
-    r"\bon[-\s]?site\b",
-    r"\bin[-\s]?office\b",
 ]
 
 SKILL_CHECKS = {
@@ -179,8 +176,11 @@ SKILL_CHECKS = {
 }
 
 FLAG_CHECKS = {
+    "Contractor / 1099": r"\b(?:contractor|1099|independent\s+contractor|c2c|corp[-\s]to[-\s]corp)\b",
     "Travel Required": r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b",
-    "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught)\b",
+    "Hybrid": r"\bhybrid\s+(?:work(?:ing|place)?|schedule|role|position|environment|arrangement|policy|office|location)\b",
+    "Part-Time": r"\bpart[-\s]?time\b",
+    "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught|certificat(?:e|ion))\b",
 }
 
 # --- FULL-TIME & NO-INTERNSHIP PATTERNS ---
@@ -194,40 +194,17 @@ NON_FULLTIME_DESC_RE = re.compile(
     r"|\bthis\s+is\s+a\s+(?:part[-\s]?time|temporary|seasonal|freelance|contract|1099|paid\s+internship|unpaid\s+internship)\b"
     r"|\b(?:summer|fall|spring|winter)\s+20\d{2}\s+intern(?:ship)?\b"
     r"|\bcurrently\s+enrolled\s+in\s+(?:a|an)\s+(?:undergraduate|bachelor|master|degree|college|university)\b"
-    r"|\bpursuing\s+(?:a|an)\s+(?:bachelor|master|b\.?s\.?|b\.?a\.?|degree)\b"
-    r"|\b(?:10|15|20|24|25)\s*[-–—to]+\s*(?:20|25|28|29|30)\s*hours?\s*(?:per|/)\s*week\b"
-    r"|\bindependent\s+contractor\s+(?:role|position|agreement)\b"
-    r"|\b(?:1099|c2c|corp[-\s]to[-\s]corp)\s+(?:only|position|role|contract)\b)",
+    r"|\bpursuing\s+(?:a|an)\s+(?:bachelor|master|b\.?s\.?|b\.?a\.?|degree)\b)",
     re.IGNORECASE,
 )
 
-# --- STRICT FULLY-REMOTE PATTERNS (AVOIDS "HYBRID CLOUD" FALSE POSITIVES) ---
 HYBRID_ONSITE_LOC_RE = re.compile(
     r"\b(?:hybrid|on[-\s]?site|in[-\s]?office|in[-\s]?person)\b",
     re.IGNORECASE,
 )
 
-HYBRID_ONSITE_DESC_RE = re.compile(
-    r"(?:\bhybrid\s+(?:work(?:ing|place)?|schedule|role|position|environment|arrangement|policy|office|location|setting|opportunity|team)\b"
-    r"|\b(?:work(?:ing|place)?\s+(?:model|type|style|arrangement)|location\s+type)\s*[:\-]\s*(?:hybrid|on[-\s]?site|in[-\s]?office)\b"
-    r"|\b(?:is|operates\s+(?:on|in)\s+a|follows\s+a)\s+hybrid\b"
-    r"|\bhybrid\s*\(\s*\d|\b#li[-\s]?(?:hybrid|onsite)\b"
-    r"|\b(?:on[-\s]?site|in[-\s]?office|in[-\s]?person)\s+(?:role|position|work|requirement|required|only|attendance|presence|days?|schedule)\b"
-    r"|\b(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\s+(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site|in[-\s]?person)\b"
-    r"|\b(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site)\s+(?:at\s+least\s+)?(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\b"
-    r"|\b(?:must|required\s+to|expected\s+to)\s+(?:commute|be\s+able\s+to\s+commute|work\s+on[-\s]?site|work\s+in[-\s]?office|report\s+to\s+(?:the\s+)?office)\b"
-    r"|\bthis\s+(?:role|position)\s+is\s+(?:not\s+remote|on[-\s]?site|in[-\s]?office|based\s+in\s+our|located\s+in\s+our)\b"
-    r"|\bcommut(?:able|ing)\s+distance\b)",
-    re.IGNORECASE,
-)
-
 REMOTE_LOC_SIGNAL_RE = re.compile(
     r"\b(?:remote|work\s+from\s+home|wfh|telecommute|anywhere|distributed|virtual)\b",
-    re.IGNORECASE,
-)
-
-REMOTE_DESC_SIGNAL_RE = re.compile(
-    r"\b(?:100%\s*remote|fully\s+remote|remote[-\s]?first|remote\s+(?:role|position|opportunity|work)|work\s+from\s+home|telework\s+eligible)\b",
     re.IGNORECASE,
 )
 
@@ -304,8 +281,8 @@ DEGREE_MENTION_RE = re.compile(
 DEGREE_FLEXIBLE_RE = re.compile(
     r"\b(?:preferred|plus|nice\s+to\s+have|desired|ideally|optional|not\s+required|no\s+degree|"
     r"equivalent\s+(?:work\s+|practical\s+|professional\s+)?experience|in\s+lieu\s+of|"
-    r"combination\s+of\s+education|or\s+equivalent|bootcamp|certificate|self[-\s]?taught|"
-    r"associate(?:'s|s)?\s+degree|high\s+school|ged)\b",
+    r"combination\s+of\s+education|or\s+equivalent|bootcamp|certificat(?:e|ion)|self[-\s]?taught|"
+    r"associate(?:'s|s)?\s+degree|high\s+school|ged|relevant\s+coursework|portfolio)\b",
     re.IGNORECASE,
 )
 
@@ -313,12 +290,11 @@ DEGREE_FLEXIBLE_RE = re.compile(
 def strip_html_preserve_lines(text: str) -> str:
     if not text:
         return ""
-    nl = chr(10)
     cleaned = html.unescape(text)
-    cleaned = re.sub(r"</?(?:p|div|br|li|h[1-6]|tr)[^>]*>", nl, cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"</?(?:p|div|br|li|h[1-6]|tr)[^>]*>", NL, cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"<[^>]+>", " ", cleaned)
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
-    cleaned = re.sub(nl + r"{2,}", nl, cleaned)
+    cleaned = re.sub(NL + r"{2,}", NL, cleaned)
     return cleaned.strip()
 
 
@@ -352,35 +328,6 @@ def is_full_time_non_intern(title: str, full_desc: str, employment_type: str = "
     if NON_FULLTIME_DESC_RE.search(full_desc):
         return False
     return True
-
-
-def is_fully_remote(
-    location: str,
-    full_desc: str,
-    workplace_type: str = "",
-    is_remote_board: bool = False,
-) -> bool:
-    wp = (workplace_type or "").strip().lower()
-    loc = (location or "").strip()
-
-    # 1. Trust explicit non-remote workplace type from ATS APIs
-    if wp and wp not in ("remote", "unspecified", ""):
-        return False
-
-    # 2. Drop anything whose location or description signals hybrid or onsite
-    if loc and HYBRID_ONSITE_LOC_RE.search(loc):
-        return False
-    if full_desc and HYBRID_ONSITE_DESC_RE.search(full_desc):
-        return False
-
-    # 3. Require a positive remote confirmation
-    if wp == "remote" or is_remote_board:
-        return True
-    if loc and REMOTE_LOC_SIGNAL_RE.search(loc):
-        return True
-    if full_desc and REMOTE_DESC_SIGNAL_RE.search(full_desc):
-        return True
-    return False
 
 
 def is_us_or_remote_location(location: str, description: str) -> bool:
@@ -535,10 +482,12 @@ def meets_salary_floor(sal_min: int | None, sal_max: int | None) -> bool:
     return max(high, low) >= MIN_SALARY
 
 
-def extract_skills_and_flags(title: str, description: str, degree_signal: str) -> tuple[list[str], list[str]]:
+def extract_skills_and_flags(title: str, description: str, degree_signal: str, workplace_type: str = "") -> tuple[list[str], list[str]]:
     text = f"{title} {description}"
     skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
     flags = [k for k, pat in FLAG_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
+    if workplace_type.lower() == "hybrid" and "Hybrid" not in flags:
+        flags.append("Hybrid")
     if degree_signal in ("No-Degree Signal", "Degree Preferred Only") and "No-Degree Signal" not in flags:
         flags.append("No-Degree Signal")
     return skills, flags
@@ -556,7 +505,6 @@ def normalize_job(
     experience_required: str | None = None,
     workplace_type: str = "",
     employment_type: str = "",
-    is_remote_board: bool = False,
 ) -> dict | None:
     if not title or not company or not apply_url:
         return None
@@ -568,34 +516,26 @@ def normalize_job(
     full_desc = strip_html(description)
     clean_desc = full_desc[:4000]
 
-    # 1. Full-time only, no internships/part-time/contracts
+    # 1. Hard-block internships, part-time, contracts
     if not is_full_time_non_intern(title, full_desc, employment_type):
         FILTER_STATS["dropped_not_fulltime"] += 1
         return None
 
-    # 2. Strictly fully remote (no hybrid or onsite)
-    if not is_fully_remote(location or "", full_desc, workplace_type, is_remote_board):
-        FILTER_STATS["dropped_not_remote"] += 1
-        return None
-
-    # 3. US-eligible location check
+    # 2. Hard-block non-US onsite listings
     if not is_us_or_remote_location(location or "", full_desc):
         FILTER_STATS["dropped_location"] += 1
         return None
 
-    # 4. Strict 0-1 year experience check (runs on full description)
+    # 3. Allow 0-3 yrs into Supabase; app.py sorts 0-1 yr to the very top
     min_yrs, parsed_exp_label = parse_experience_requirement(title, desc_with_lines)
     if min_yrs is not None and min_yrs > MAX_YEARS_EXPERIENCE:
         FILTER_STATS["dropped_experience"] += 1
         return None
 
-    # 5. No hard Bachelor's/Master's/PhD requirement
-    requires_degree, degree_signal = classify_degree_requirement(desc_with_lines)
-    if requires_degree:
-        FILTER_STATS["dropped_degree"] += 1
-        return None
+    # 4. Tag degree flexibility instead of dropping at ingest
+    _, degree_signal = classify_degree_requirement(desc_with_lines)
 
-    # 6. Resolve salary from API first, then scan full description
+    # 5. Resolve salary from API first, then scan full description
     sal_lo = parse_numeric_salary(salary_min)
     sal_hi = parse_numeric_salary(salary_max)
     if not sal_lo and not sal_hi:
@@ -605,11 +545,11 @@ def normalize_job(
         FILTER_STATS["dropped_salary"] += 1
         return None
 
-    skills, flags = extract_skills_and_flags(title, full_desc, degree_signal)
+    skills, flags = extract_skills_and_flags(title, full_desc, degree_signal, workplace_type)
     FILTER_STATS["kept"] += 1
 
-    final_loc = (location or "Remote (US)").strip()
-    if not REMOTE_LOC_SIGNAL_RE.search(final_loc):
+    final_loc = (location or "Remote").strip()
+    if workplace_type.lower() == "remote" and not REMOTE_LOC_SIGNAL_RE.search(final_loc):
         final_loc = f"Remote ({final_loc})" if final_loc else "Remote (US)"
 
     return {
@@ -649,7 +589,7 @@ def fetch_remoteok() -> list[dict]:
                 source_platform="Remote OK",
                 salary_min=item.get("salary_min"),
                 salary_max=item.get("salary_max"),
-                is_remote_board=True,
+                workplace_type="remote",
             )
             if job:
                 jobs.append(job)
@@ -680,7 +620,7 @@ def fetch_jobicy() -> list[dict]:
                     salary_min=item.get("annualSalaryMin"),
                     salary_max=item.get("annualSalaryMax"),
                     employment_type=emp_str,
-                    is_remote_board=True,
+                    workplace_type="remote",
                 )
                 if job:
                     jobs.append(job)
@@ -706,7 +646,7 @@ def fetch_remotive() -> list[dict]:
                 description=item.get("description", ""),
                 source_platform="Remotive",
                 employment_type=item.get("job_type") or "",
-                is_remote_board=True,
+                workplace_type="remote",
             )
             if job:
                 jobs.append(job)
@@ -721,9 +661,7 @@ def fetch_arbeitnow() -> list[dict]:
         r = requests.get("https://www.arbeitnow.com/api/job-board-api", timeout=20)
         r.raise_for_status()
         for item in r.json().get("data", []):
-            if not item.get("remote"):
-                continue
-            loc = item.get("location") or "Remote"
+            loc = "Remote" if item.get("remote") else (item.get("location") or "Remote")
             job_types = item.get("job_types") or []
             emp_str = " ".join(job_types) if isinstance(job_types, list) else str(job_types)
             job = normalize_job(
@@ -733,7 +671,7 @@ def fetch_arbeitnow() -> list[dict]:
                 apply_url=item.get("url", ""),
                 description=item.get("description", ""),
                 source_platform="Arbeitnow",
-                workplace_type="remote",
+                workplace_type="remote" if item.get("remote") else "",
                 employment_type=emp_str,
             )
             if job:
@@ -765,7 +703,7 @@ def fetch_himalayas() -> list[dict]:
                     salary_min=item.get("minSalary"),
                     salary_max=item.get("maxSalary"),
                     employment_type=item.get("employmentType") or "",
-                    is_remote_board=True,
+                    workplace_type="remote",
                 )
                 if job:
                     jobs.append(job)
@@ -800,7 +738,7 @@ def fetch_weworkremotely() -> list[dict]:
                 description=desc,
                 source_platform="We Work Remotely",
                 employment_type=job_type,
-                is_remote_board=True,
+                workplace_type="remote",
             )
             if job:
                 jobs.append(job)
@@ -854,7 +792,6 @@ def fetch_greenhouse() -> list[dict]:
 
 def fetch_lever() -> list[dict]:
     jobs = []
-    nl = chr(10)
     for slug in LEVER_BOARDS:
         try:
             r = requests.get(
@@ -869,7 +806,6 @@ def fetch_lever() -> list[dict]:
                 commitment = cats.get("commitment") or ""
                 wp = item.get("workplaceType") or ""
 
-                # Combine body, requirement lists, closing notes, and salary text
                 parts = [
                     item.get("descriptionPlain") or item.get("description") or "",
                     item.get("additionalPlain") or "",
@@ -878,7 +814,7 @@ def fetch_lever() -> list[dict]:
                 for lst in item.get("lists") or []:
                     parts.append(str(lst.get("text") or ""))
                     parts.append(str(lst.get("content") or ""))
-                full_desc = nl.join(p for p in parts if p)
+                full_desc = NL.join(p for p in parts if p)
 
                 sal_range = item.get("salaryRange") or {}
                 sal_min = sal_range.get("min") if (sal_range.get("currency") in (None, "", "USD")) else None
@@ -905,7 +841,6 @@ def fetch_lever() -> list[dict]:
 
 def fetch_ashby() -> list[dict]:
     jobs = []
-    nl = chr(10)
     for slug in ASHBY_BOARDS:
         try:
             r = requests.get(
@@ -915,7 +850,6 @@ def fetch_ashby() -> list[dict]:
             if r.status_code != 200:
                 continue
             for item in r.json().get("jobs", []):
-                # Use workplaceType instead of isRemote (isRemote is True for Hybrid too)
                 wp = (item.get("workplaceType") or "").strip()
                 emp = (item.get("employmentType") or "").strip()
                 loc = item.get("location") or ""
@@ -924,7 +858,7 @@ def fetch_ashby() -> list[dict]:
                 comp_summary = comp.get("compensationTierSummary") or ""
                 raw_desc = item.get("descriptionHtml") or item.get("descriptionPlain") or ""
                 if comp_summary:
-                    raw_desc = raw_desc + nl + comp_summary
+                    raw_desc = raw_desc + NL + comp_summary
 
                 job = normalize_job(
                     title=item.get("title", ""),
@@ -954,11 +888,10 @@ def fetch_workable() -> list[dict]:
             if r.status_code != 200:
                 continue
             for item in r.json().get("jobs", []):
-                if not item.get("telecommuting"):
-                    continue
                 country = item.get("country") or ""
                 city = item.get("city") or ""
-                loc = f"Remote ({city}, {country})".replace("(, )", "").strip()
+                wp = "remote" if item.get("telecommuting") else ""
+                loc = f"Remote ({city}, {country})".replace("(, )", "").strip() if wp else f"{city}, {country}".strip(", ")
                 job = normalize_job(
                     title=item.get("title", ""),
                     company=slug.title(),
@@ -966,7 +899,7 @@ def fetch_workable() -> list[dict]:
                     apply_url=item.get("url", ""),
                     description=item.get("description", ""),
                     source_platform="Workable",
-                    workplace_type="remote",
+                    workplace_type=wp,
                     employment_type=item.get("employment_type") or "",
                 )
                 if job:
@@ -1111,19 +1044,17 @@ def fetch_jsearch() -> list[dict]:
             )
             r.raise_for_status()
             for item in r.json().get("data", []):
-                if not item.get("job_is_remote"):
-                    continue
                 emp_type = item.get("job_employment_type") or ""
                 job = normalize_job(
                     title=item.get("job_title", ""),
                     company=item.get("employer_name", ""),
-                    location="Remote (US)",
+                    location="Remote (US)" if item.get("job_is_remote") else (item.get("job_city") or "Remote"),
                     apply_url=item.get("job_apply_link", ""),
                     description=item.get("job_description", ""),
                     source_platform="JSearch",
                     salary_min=item.get("job_min_salary"),
                     salary_max=item.get("job_max_salary"),
-                    workplace_type="remote",
+                    workplace_type="remote" if item.get("job_is_remote") else "",
                     employment_type=emp_type,
                 )
                 if job:
