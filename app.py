@@ -19,6 +19,8 @@ from supabase import create_client
 
 st.set_page_config(page_title="Analyst Launchpad", page_icon="📊", layout="centered")
 
+NL = chr(10)
+
 st.markdown(
     """
     <style>
@@ -311,12 +313,12 @@ SKILL_CHECKS = {
 FLAG_CHECKS = {
     "Contractor / 1099": r"\b(?:contractor|1099|independent\s+contractor|c2c|corp[-\s]to[-\s]corp)\b",
     "Travel Required": r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b",
-    "Hybrid": r"\bhybrid\b",
+    "Hybrid": r"\bhybrid\s+(?:work(?:ing|place)?|schedule|role|position|environment|arrangement|policy|office|location)\b",
     "Part-Time": r"\bpart[-\s]?time\b",
     "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught)\b",
 }
 
-# --- SMART JOB FILTER PATTERNS (LOCATION, EXPERIENCE, DEGREE, SALARY) ---
+# --- SMART JOB FILTER PATTERNS ---
 US_SIGNAL_RE = re.compile(
     r"(?:\b(?:united\s+states|u\.s\.a?\.?|usa|us\s+remote|remote\s*[-–—(]?\s*us|north\s+america|worldwide|anywhere|global)\b"
     r"|,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b"
@@ -340,6 +342,37 @@ NON_US_LOCATION_RE = re.compile(
 NON_US_WORK_AUTH_RE = re.compile(
     r"\b(?:right\s+to\s+work\s+in\s+(?:china|hong\s+kong|singapore|the\s+uk|united\s+kingdom|canada|europe|eu|australia|india)|"
     r"must\s+(?:reside|be\s+located|be\s+based)\s+in\s+(?:the\s+uk|united\s+kingdom|canada|europe|eu|germany|india|australia|emea|apac|latam))\b",
+    re.IGNORECASE,
+)
+
+HYBRID_ONSITE_RE = re.compile(
+    r"(?:\bhybrid\s+(?:work(?:ing|place)?|schedule|role|position|environment|arrangement|policy|office|location|setting|opportunity|team)\b"
+    r"|\b(?:work(?:ing|place)?\s+(?:model|type|style|arrangement)|location\s+type)\s*[:\-]\s*(?:hybrid|on[-\s]?site|in[-\s]?office)\b"
+    r"|\b(?:is|operates\s+(?:on|in)\s+a|follows\s+a)\s+hybrid\b"
+    r"|\bhybrid\s*\(\s*\d|\b#li[-\s]?(?:hybrid|onsite)\b"
+    r"|\b(?:on[-\s]?site|in[-\s]?office|in[-\s]?person)\s+(?:role|position|work|requirement|required|only|attendance|presence|days?|schedule)\b"
+    r"|\b(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\s+(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site|in[-\s]?person)\b"
+    r"|\b(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site)\s+(?:at\s+least\s+)?(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\b"
+    r"|\b(?:must|required\s+to|expected\s+to)\s+(?:commute|be\s+able\s+to\s+commute|work\s+on[-\s]?site|work\s+in[-\s]?office|report\s+to\s+(?:the\s+)?office)\b"
+    r"|\bthis\s+(?:role|position)\s+is\s+(?:not\s+remote|on[-\s]?site|in[-\s]?office|based\s+in\s+our|located\s+in\s+our)\b"
+    r"|\bcommut(?:able|ing)\s+distance\b)",
+    re.IGNORECASE,
+)
+
+INTERN_OR_PARTTIME_RE = re.compile(
+    r"\b(?:intern(?:ship)?|co[-\s]?op|student|apprentice(?:ship)?|fellow(?:ship)?|part[-\s]?time|contract(?:or)?|1099|c2c|temporary|temp|seasonal|freelance|per\s+diem|prn)\b",
+    re.IGNORECASE,
+)
+
+NON_FULLTIME_DESC_RE = re.compile(
+    r"(?:\b(?:employment|job|position)\s+type\s*[:\-]\s*(?:part[-\s]?time|contract(?:or)?|temp(?:orary)?|intern(?:ship)?|freelance|seasonal)\b"
+    r"|\bthis\s+is\s+a\s+(?:part[-\s]?time|temporary|seasonal|freelance|contract|1099|paid\s+internship|unpaid\s+internship)\b"
+    r"|\b(?:summer|fall|spring|winter)\s+20\d{2}\s+intern(?:ship)?\b"
+    r"|\bcurrently\s+enrolled\s+in\s+(?:a|an)\s+(?:undergraduate|bachelor|master|degree|college|university)\b"
+    r"|\bpursuing\s+(?:a|an)\s+(?:bachelor|master|b\.?s\.?|b\.?a\.?|degree)\b"
+    r"|\b(?:10|15|20|24|25)\s*[-–—to]+\s*(?:20|25|28|29|30)\s*hours?\s*(?:per|/)\s*week\b"
+    r"|\bindependent\s+contractor\s+(?:role|position|agreement)\b"
+    r"|\b(?:1099|c2c|corp[-\s]to[-\s]corp)\s+(?:only|position|role|contract)\b)",
     re.IGNORECASE,
 )
 
@@ -465,104 +498,104 @@ THINKING_SCENARIOS = [
     {
         "category": "Metrics & Diagnosis",
         "prompt": "Your dashboard shows active users are flat this month, but revenue dropped 12%. Walk through the exact steps you would take to diagnose the cause before presenting to stakeholders.",
-        "rubric": (
-            "- **Check data integrity first:** Confirm no broken ETL jobs, duplicate rows, or tracking changes.\n"
-            "- **Verify timeframe & baseline:** Is this a sudden drop, seasonality, or a holiday dip?\n"
-            "- **Segment the metric:** Break revenue down by pricing tier, new vs. returning users, product category, and discounts/refunds.\n"
-            "- **Look for business changes:** Recent app releases, promo expirations, or payment processor errors.\n"
-            "- **End with an action:** State what you'd investigate next and who you'd loop in."
-        ),
+        "rubric": NL.join([
+            "- **Check data integrity first:** Confirm no broken ETL jobs, duplicate rows, or tracking changes.",
+            "- **Verify timeframe & baseline:** Is this a sudden drop, seasonality, or a holiday dip?",
+            "- **Segment the metric:** Break revenue down by pricing tier, new vs. returning users, product category, and discounts/refunds.",
+            "- **Look for business changes:** Recent app releases, promo expirations, or payment processor errors.",
+            "- **End with an action:** State what you'd investigate next and who you'd loop in.",
+        ]),
     },
     {
         "category": "Stakeholder Alignment",
         "prompt": "Marketing says Q3 revenue was $1.2M, while Finance says it was $1.05M. Both teams are asking you to fix the dashboard before an executive meeting tomorrow. How do you handle this?",
-        "rubric": (
-            "- **Clarify definitions immediately:** Marketing often counts gross bookings or pipeline, while Finance counts net recognized revenue (after refunds/discounts).\n"
-            "- **Compare source tables & filters:** Check date fields (order date vs. invoice/settlement date), currency conversions, and test/internal accounts.\n"
-            "- **Reconcile the exact gap:** Quantify the $150K difference line by line rather than picking a side.\n"
-            "- **Document a single source of truth:** Present both numbers clearly with labels so executives understand why they differ, then agree on a standard metric definition going forward."
-        ),
+        "rubric": NL.join([
+            "- **Clarify definitions immediately:** Marketing often counts gross bookings or pipeline, while Finance counts net recognized revenue (after refunds/discounts).",
+            "- **Compare source tables & filters:** Check date fields (order date vs. invoice/settlement date), currency conversions, and test/internal accounts.",
+            "- **Reconcile the exact gap:** Quantify the $150K difference line by line rather than picking a side.",
+            "- **Document a single source of truth:** Present both numbers clearly with labels so executives understand why they differ, then agree on a standard metric definition going forward.",
+        ]),
     },
     {
         "category": "Risk & Fraud Investigation",
         "prompt": "A banking client notices a sudden 40% spike in small transactions ($45–$49) coming from newly created accounts between 2 AM and 4 AM. How would you investigate this?",
-        "rubric": (
-            "- **Check if it's real or a system bug:** Verify timestamp/timezone logging and payment gateway retries.\n"
-            "- **Look for velocity & clustering:** Group by IP address, device ID, shipping address, card BIN, and account creation time.\n"
-            "- **Compare against baseline:** Is this linked to a legitimate late-night promotion or referral bonus exploit?\n"
-            "- **Assess immediate risk:** Quantify total dollar exposure and chargeback risk.\n"
-            "- **Recommend containment:** Flag suspicious clusters for manual review or suggest temporary velocity limits."
-        ),
+        "rubric": NL.join([
+            "- **Check if it's real or a system bug:** Verify timestamp/timezone logging and payment gateway retries.",
+            "- **Look for velocity & clustering:** Group by IP address, device ID, shipping address, card BIN, and account creation time.",
+            "- **Compare against baseline:** Is this linked to a legitimate late-night promotion or referral bonus exploit?",
+            "- **Assess immediate risk:** Quantify total dollar exposure and chargeback risk.",
+            "- **Recommend containment:** Flag suspicious clusters for manual review or suggest temporary velocity limits.",
+        ]),
     },
     {
         "category": "Product & Experimentation",
         "prompt": "Your team launched a redesigned checkout button last Tuesday and conversion went up 6%. The product manager wants to declare victory and roll it out to everyone immediately. What do you check first?",
-        "rubric": (
-            "- **Check sample size & statistical significance:** One week may not be enough traffic to rule out random noise.\n"
-            "- **Verify the split & A/B setup:** Were users randomly assigned (50/50), or was the new button only shown to returning users or a specific device type?\n"
-            "- **Check novelty effect & day-of-week:** Compare full-week cycles and see if the lift holds after the first few days.\n"
-            "- **Review guardrail metrics:** Did average order value (AOV), refund rates, or page load times get worse?"
-        ),
+        "rubric": NL.join([
+            "- **Check sample size & statistical significance:** One week may not be enough traffic to rule out random noise.",
+            "- **Verify the split & A/B setup:** Were users randomly assigned (50/50), or was the new button only shown to returning users or a specific device type?",
+            "- **Check novelty effect & day-of-week:** Compare full-week cycles and see if the lift holds after the first few days.",
+            "- **Review guardrail metrics:** Did average order value (AOV), refund rates, or page load times get worse?",
+        ]),
     },
     {
         "category": "Data Quality & Ambiguity",
         "prompt": "You are asked to build a customer retention report, but 28% of the `signup_date` values are NULL and another 5% are in the future. What do you do?",
-        "rubric": (
-            "- **Do not silently drop 33% of rows:** Dropping them biases retention numbers heavily.\n"
-            "- **Trace the root cause:** Check if nulls came from a specific legacy system, migration, or guest checkout flow.\n"
-            "- **Look for proxy fields:** Can you infer signup date from `first_order_date` or `created_at`?\n"
-            "- **Communicate limitations:** Present the clean cohort report alongside a clear caveat explaining the missing/invalid records and ask engineering to fix the upstream validation."
-        ),
+        "rubric": NL.join([
+            "- **Do not silently drop 33% of rows:** Dropping them biases retention numbers heavily.",
+            "- **Trace the root cause:** Check if nulls came from a specific legacy system, migration, or guest checkout flow.",
+            "- **Look for proxy fields:** Can you infer signup date from `first_order_date` or `created_at`?",
+            "- **Communicate limitations:** Present the clean cohort report alongside a clear caveat explaining the missing/invalid records and ask engineering to fix the upstream validation.",
+        ]),
     },
     {
         "category": "Operations & Inventory",
         "prompt": "A regional retail chain reports that top-selling items are frequently out of stock on weekends, yet warehouse inventory numbers look high. How would you diagnose the mismatch?",
-        "rubric": (
-            "- **Separate total vs. location-level stock:** High warehouse totals don't help if stock isn't distributed to the right stores.\n"
-            "- **Check lead times & replenishment schedule:** Are weekend restocks arriving on Monday instead of Friday?\n"
-            "- **Audit phantom inventory:** Compare system counts against physical counts (shrinkage, theft, damaged goods, or unlogged sales).\n"
-            "- **Analyze demand spikes:** Check if weekend sales velocity is outpacing the static reorder point formula."
-        ),
+        "rubric": NL.join([
+            "- **Separate total vs. location-level stock:** High warehouse totals don't help if stock isn't distributed to the right stores.",
+            "- **Check lead times & replenishment schedule:** Are weekend restocks arriving on Monday instead of Friday?",
+            "- **Audit phantom inventory:** Compare system counts against physical counts (shrinkage, theft, damaged goods, or unlogged sales).",
+            "- **Analyze demand spikes:** Check if weekend sales velocity is outpacing the static reorder point formula.",
+        ]),
     },
     {
         "category": "Prioritization",
         "prompt": "Three managers message you at 9 AM: one needs an urgent ad-hoc pull for a 10 AM meeting, one wants a recurring weekly report fixed, and one wants a deep-dive churn analysis by Friday. How do you prioritize?",
-        "rubric": (
-            "- **Assess business impact & hard deadlines:** The 10 AM executive meeting pull is time-sensitive and small in scope.\n"
-            "- **Clarify 'urgent' vs. 'important':** Ask brief scoping questions (exact columns, timeframe, and decision it supports).\n"
-            "- **Communicate trade-offs transparently:** Give each manager a realistic delivery time instead of saying yes to everything and missing deadlines.\n"
-            "- **Look for automation:** Fix the recurring weekly report once it stops blocking urgent work so it doesn't stay a manual fire drill."
-        ),
+        "rubric": NL.join([
+            "- **Assess business impact & hard deadlines:** The 10 AM executive meeting pull is time-sensitive and small in scope.",
+            "- **Clarify 'urgent' vs. 'important':** Ask brief scoping questions (exact columns, timeframe, and decision it supports).",
+            "- **Communicate trade-offs transparently:** Give each manager a realistic delivery time instead of saying yes to everything and missing deadlines.",
+            "- **Look for automation:** Fix the recurring weekly report once it stops blocking urgent work so it doesn't stay a manual fire drill.",
+        ]),
     },
     {
         "category": "Risk & AML Compliance",
         "prompt": "An alert rule flags 800 potentially suspicious wire transfers per day, but your compliance team can only manually review 120. How would you use data to reduce false positives without missing real risk?",
-        "rubric": (
-            "- **Measure precision by rule:** Calculate which specific alert triggers produce the lowest SAR/escalation rate.\n"
-            "- **Segment by customer risk tier:** Separate long-tenured, verified payroll/business accounts from newly opened high-risk profiles.\n"
-            "- **Check threshold clustering:** Look for rigid dollar cutoffs creating noise vs. behavioral deviations from a customer's normal baseline.\n"
-            "- **Propose risk-scored triage:** Rank alerts by composite risk score so analysts review highest-risk cases first, and validate changes with a lookback test."
-        ),
+        "rubric": NL.join([
+            "- **Measure precision by rule:** Calculate which specific alert triggers produce the lowest SAR/escalation rate.",
+            "- **Segment by customer risk tier:** Separate long-tenured, verified payroll/business accounts from newly opened high-risk profiles.",
+            "- **Check threshold clustering:** Look for rigid dollar cutoffs creating noise vs. behavioral deviations from a customer's normal baseline.",
+            "- **Propose risk-scored triage:** Rank alerts by composite risk score so analysts review highest-risk cases first, and validate changes with a lookback test.",
+        ]),
     },
     {
         "category": "Retail & Pricing",
         "prompt": "Total unit sales increased 18% during a promotional campaign, but overall gross profit fell by 7%. How do you explain this and what should the business do next?",
-        "rubric": (
-            "- **Analyze margin vs. volume:** Quantify whether the discount depth wiped out the profit contribution per unit.\n"
-            "- **Check cannibalization:** Did existing customers who would have paid full price just buy at a discount?\n"
-            "- **Segment by SKU and customer type:** Identify which products drove new-customer acquisition vs. pure margin erosion.\n"
-            "- **Recommend adjustments:** Suggest narrower SKU targeting, minimum-spend thresholds, or shorter promo windows."
-        ),
+        "rubric": NL.join([
+            "- **Analyze margin vs. volume:** Quantify whether the discount depth wiped out the profit contribution per unit.",
+            "- **Check cannibalization:** Did existing customers who would have paid full price just buy at a discount?",
+            "- **Segment by SKU and customer type:** Identify which products drove new-customer acquisition vs. pure margin erosion.",
+            "- **Recommend adjustments:** Suggest narrower SKU targeting, minimum-spend thresholds, or shorter promo windows.",
+        ]),
     },
     {
         "category": "SQL & Data Modeling",
         "prompt": "Your company's `orders` table suddenly doubled in row count overnight after an ETL update, even though total orders placed didn't change. What probably happened and how do you fix it?",
-        "rubric": (
-            "- **Inspect join cardinality:** A recent `LEFT JOIN` or `INNER JOIN` may now be matching a one-to-many table (like order items, refunds, or status logs).\n"
-            "- **Check pipeline idempotency:** Did a retry job append duplicate batches instead of upserting/merging on primary key?\n"
-            "- **Verify with `COUNT(*)` vs. `COUNT(DISTINCT order_id)`:** Isolate which date or source system introduced the duplicates.\n"
-            "- **Prevent recurrence:** Add a primary key constraint, deduplication step (`ROW_NUMBER()`), and automated row-count anomaly alert."
-        ),
+        "rubric": NL.join([
+            "- **Inspect join cardinality:** A recent `LEFT JOIN` or `INNER JOIN` may now be matching a one-to-many table (like order items, refunds, or status logs).",
+            "- **Check pipeline idempotency:** Did a retry job append duplicate batches instead of upserting/merging on primary key?",
+            "- **Verify with `COUNT(*)` vs. `COUNT(DISTINCT order_id)`:** Isolate which date or source system introduced the duplicates.",
+            "- **Prevent recurrence:** Add a primary key constraint, deduplication step (`ROW_NUMBER()`), and automated row-count anomaly alert.",
+        ]),
     },
 ]
 
@@ -571,41 +604,127 @@ PANDAS_DRILLS = [
         "topic": "Filtering & Aggregation",
         "title": "High-Value Completed Orders",
         "question": "Filter `df` to rows where `status == 'Completed'`, then compute total `amount` per `customer_id`, sorted descending.",
-        "starter": "import pandas as pd\n# df is pre-loaded\nresult = df[df['status'] == 'Completed'].groupby('customer_id')['amount'].sum()\nprint(result.sort_values(ascending=False))",
-        "solution": "result = (\n    df[df['status'] == 'Completed']\n    .groupby('customer_id', as_index=False)['amount'].sum()\n    .sort_values('amount', ascending=False)\n)\nprint(result)",
-        "csv": "order_id,customer_id,status,amount\n1,C1,Completed,150\n2,C1,Completed,50\n3,C2,Cancelled,300\n4,C3,Completed,200\n5,C4,Completed,100",
+        "starter": NL.join([
+            "import pandas as pd",
+            "# df is pre-loaded",
+            "result = df[df['status'] == 'Completed'].groupby('customer_id')['amount'].sum()",
+            "print(result.sort_values(ascending=False))",
+        ]),
+        "solution": NL.join([
+            "result = (",
+            "    df[df['status'] == 'Completed']",
+            "    .groupby('customer_id', as_index=False)['amount'].sum()",
+            "    .sort_values('amount', ascending=False)",
+            ")",
+            "print(result)",
+        ]),
+        "csv": NL.join([
+            "order_id,customer_id,status,amount",
+            "1,C1,Completed,150",
+            "2,C1,Completed,50",
+            "3,C2,Cancelled,300",
+            "4,C3,Completed,200",
+            "5,C4,Completed,100",
+        ]),
     },
     {
         "topic": "Null Handling",
         "title": "Clean Missing Discounts",
         "question": "Fill missing values in the `discount` column with `0`, then create a new column `net_price = price - discount`.",
-        "starter": "df['discount'] = df['discount'].fillna(0)\n# Add net_price column below\nprint(df)",
-        "solution": "df['discount'] = pd.to_numeric(df['discount'], errors='coerce').fillna(0)\ndf['net_price'] = df['price'] - df['discount']\nprint(df)",
-        "csv": "item,price,discount\nShirt,40,\nJacket,120,20\nHat,25,\nShoes,90,15",
+        "starter": NL.join([
+            "df['discount'] = df['discount'].fillna(0)",
+            "# Add net_price column below",
+            "print(df)",
+        ]),
+        "solution": NL.join([
+            "df['discount'] = pd.to_numeric(df['discount'], errors='coerce').fillna(0)",
+            "df['net_price'] = df['price'] - df['discount']",
+            "print(df)",
+        ]),
+        "csv": NL.join([
+            "item,price,discount",
+            "Shirt,40,",
+            "Jacket,120,20",
+            "Hat,25,",
+            "Shoes,90,15",
+        ]),
     },
     {
         "topic": "Deduplication",
         "title": "Keep Latest Order Status",
         "question": "Sort `df` by `updated_at` descending and drop duplicate `order_id` rows so only the latest status remains.",
-        "starter": "df_latest = df.sort_values('updated_at', ascending=False)\n# Drop duplicates on order_id\nprint(df_latest)",
-        "solution": "df_latest = (\n    df.sort_values('updated_at', ascending=False)\n    .drop_duplicates(subset=['order_id'], keep='first')\n)\nprint(df_latest)",
-        "csv": "order_id,status,updated_at\n10,Pending,2026-12-01\n10,Shipped,2026-12-02\n11,Pending,2026-12-01\n11,Cancelled,2026-12-03",
+        "starter": NL.join([
+            "df_latest = df.sort_values('updated_at', ascending=False)",
+            "# Drop duplicates on order_id",
+            "print(df_latest)",
+        ]),
+        "solution": NL.join([
+            "df_latest = (",
+            "    df.sort_values('updated_at', ascending=False)",
+            "    .drop_duplicates(subset=['order_id'], keep='first')",
+            ")",
+            "print(df_latest)",
+        ]),
+        "csv": NL.join([
+            "order_id,status,updated_at",
+            "10,Pending,2026-12-01",
+            "10,Shipped,2026-12-02",
+            "11,Pending,2026-12-01",
+            "11,Cancelled,2026-12-03",
+        ]),
     },
     {
         "topic": "AML / Fraud Velocity",
         "title": "Flag Rapid Small Transfers",
         "question": "Filter to `amount < 500`, group by `account_id` and `tx_date`, and show accounts with 3 or more small transfers on the same day.",
-        "starter": "small = df[df['amount'] < 500]\ncounts = small.groupby(['account_id', 'tx_date']).size().reset_index(name='tx_count')\nprint(counts[counts['tx_count'] >= 3])",
-        "solution": "small = df[df['amount'] < 500]\nflagged = (\n    small.groupby(['account_id', 'tx_date'], as_index=False)\n    .agg(tx_count=('amount', 'count'), total_amt=('amount', 'sum'))\n    .query('tx_count >= 3')\n)\nprint(flagged)",
-        "csv": "tx_id,account_id,tx_date,amount\n1,A1,2026-12-01,450\n2,A1,2026-12-01,490\n3,A1,2026-12-01,400\n4,A2,2026-12-01,1200\n5,A2,2026-12-01,300",
+        "starter": NL.join([
+            "small = df[df['amount'] < 500]",
+            "counts = small.groupby(['account_id', 'tx_date']).size().reset_index(name='tx_count')",
+            "print(counts[counts['tx_count'] >= 3])",
+        ]),
+        "solution": NL.join([
+            "small = df[df['amount'] < 500]",
+            "flagged = (",
+            "    small.groupby(['account_id', 'tx_date'], as_index=False)",
+            "    .agg(tx_count=('amount', 'count'), total_amt=('amount', 'sum'))",
+            "    .query('tx_count >= 3')",
+            ")",
+            "print(flagged)",
+        ]),
+        "csv": NL.join([
+            "tx_id,account_id,tx_date,amount",
+            "1,A1,2026-12-01,450",
+            "2,A1,2026-12-01,490",
+            "3,A1,2026-12-01,400",
+            "4,A2,2026-12-01,1200",
+            "5,A2,2026-12-01,300",
+        ]),
     },
     {
         "topic": "Credit Risk",
         "title": "Default Rate by Loan Grade",
         "question": "Calculate the percentage default rate (`defaulted.mean() * 100`) grouped by `grade`, rounded to 1 decimal place.",
-        "starter": "rates = df.groupby('grade')['defaulted'].mean() * 100\nprint(rates.round(1))",
-        "solution": "rates = (\n    df.groupby('grade', as_index=False)['defaulted'].mean()\n    .assign(default_rate_pct=lambda d: (d['defaulted'] * 100).round(1))\n)\nprint(rates[['grade', 'default_rate_pct']])",
-        "csv": "loan_id,grade,defaulted\n1,A,0\n2,A,0\n3,B,1\n4,B,0\n5,C,1\n6,C,1\n7,C,0",
+        "starter": NL.join([
+            "rates = df.groupby('grade')['defaulted'].mean() * 100",
+            "print(rates.round(1))",
+        ]),
+        "solution": NL.join([
+            "rates = (",
+            "    df.groupby('grade', as_index=False)['defaulted'].mean()",
+            "    .assign(default_rate_pct=lambda d: (d['defaulted'] * 100).round(1))",
+            ")",
+            "print(rates[['grade', 'default_rate_pct']])",
+        ]),
+        "csv": NL.join([
+            "loan_id,grade,defaulted",
+            "1,A,0",
+            "2,A,0",
+            "3,B,1",
+            "4,B,0",
+            "5,C,1",
+            "6,C,1",
+            "7,C,0",
+        ]),
     },
 ]
 
@@ -613,12 +732,11 @@ PANDAS_DRILLS = [
 def clean_html_text(raw_text: str) -> str:
     if not raw_text:
         return ""
-    nl = chr(10)
     cleaned = html.unescape(raw_text)
-    cleaned = re.sub(r"</?(?:p|div|br|li|h[1-6]|tr)[^>]*>", nl, cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"</?(?:p|div|br|li|h[1-6]|tr)[^>]*>", NL, cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"<[^>]+>", " ", cleaned)
     cleaned = re.sub(r"[ \t]+", " ", cleaned)
-    cleaned = re.sub(nl + r"{2,}", nl, cleaned)
+    cleaned = re.sub(NL + r"{2,}", NL, cleaned)
     return cleaned.strip()
 
 
@@ -628,6 +746,30 @@ def is_us_or_remote_location(job: dict) -> bool:
     if loc and NON_US_LOCATION_RE.search(loc) and not US_SIGNAL_RE.search(loc):
         return False
     if desc and NON_US_WORK_AUTH_RE.search(desc) and not US_SIGNAL_RE.search(loc):
+        return False
+    return True
+
+
+def is_fully_remote_job(job: dict) -> bool:
+    title = job.get("title") or ""
+    loc = job.get("location") or ""
+    desc = clean_html_text(job.get("description") or "")
+    if re.search(r"\b(?:hybrid|on[-\s]?site|in[-\s]?office|in[-\s]?person)\b", f"{title} {loc}", re.IGNORECASE):
+        return False
+    if HYBRID_ONSITE_RE.search(desc):
+        return False
+    return bool(
+        re.search(r"\b(?:remote|work\s+from\s+home|wfh|telecommute|anywhere|distributed|virtual)\b", loc, re.IGNORECASE)
+        or re.search(r"\b(?:100%\s*remote|fully\s+remote|remote[-\s]?first|remote\s+(?:role|position|opportunity|work)|work\s+from\s+home)\b", desc, re.IGNORECASE)
+    )
+
+
+def is_fulltime_non_intern_job(job: dict) -> bool:
+    title = job.get("title") or ""
+    desc = clean_html_text(job.get("description") or "")
+    if INTERN_OR_PARTTIME_RE.search(title):
+        return False
+    if NON_FULLTIME_DESC_RE.search(desc):
         return False
     return True
 
@@ -702,7 +844,7 @@ def extract_salary_from_text(description: str) -> tuple[int | None, int | None, 
 
     clean = re.sub(r"<[^>]+>", " ", html.unescape(description))
     clean = (
-        clean.replace("\u00a0", " ")
+        clean.replace(chr(160), " ")
         .replace("&nbsp;", " ")
         .replace("&ndash;", "-")
         .replace("&mdash;", "-")
@@ -808,7 +950,7 @@ def compute_skills_and_flags(job: dict) -> tuple[list[str], list[str]]:
 
 def extract_resume_profile(uploaded_file) -> dict:
     reader = PdfReader(uploaded_file)
-    full_text = chr(10).join(page.extract_text() or "" for page in reader.pages)
+    full_text = NL.join(page.extract_text() or "" for page in reader.pages)
     skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, full_text, re.IGNORECASE)]
     domain_terms = set(
         re.findall(
@@ -883,16 +1025,15 @@ Christopher Tautimez Cordova"""
 def generate_followup_message(job: dict, days_ago: int) -> str:
     title = job.get("title") or "Junior Data Analyst"
     company = job.get("company") or "your team"
-    return (
-        f"Hi Hiring Team,\n\n"
-        f"I hope your week is going well! I applied for the {title} position at {company} about {days_ago} days ago "
-        f"and wanted to briefly follow up to reiterate my strong interest.\n\n"
-        f"I'm particularly excited about bringing my hands-on SQL, Python (pandas), Tableau, and automated data-pipeline "
-        f"experience to {company}. Please let me know if there is any additional information or portfolio work I can share.\n\n"
-        f"Best regards,\n"
-        f"Christopher Tautimez Cordova\n"
-        f"(520) 475-8221 | christophertucson@gmail.com"
-    )
+    return f"""Hi Hiring Team,
+
+I hope your week is going well! I applied for the {title} position at {company} about {days_ago} days ago and wanted to briefly follow up to reiterate my strong interest.
+
+I'm particularly excited about bringing my hands-on SQL, Python (pandas), Tableau, and automated data-pipeline experience to {company}. Please let me know if there is any additional information or portfolio work I can share.
+
+Best regards,
+Christopher Tautimez Cordova
+(520) 475-8221 | christophertucson@gmail.com"""
 
 
 def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
@@ -956,30 +1097,30 @@ def build_tailored_kit(title: str, company: str, jd_text: str) -> dict:
     star_stories = [
         {
             "prompt": "Tell me about a time you identified an anomaly or prevented an operational/compliance failure.",
-            "star": (
-                "• Situation: During 12- to 16-hour institutional shifts at CoreCivic, accurate headcounts, movement logs, and compliance audits are critical to facility safety and regulatory standards.\n"
-                "• Task: Ensure 100% documentation accuracy across daily inspections while spotting behavioral or procedural anomalies early.\n"
-                "• Action: Cross-checked shift logs against physical audit checkpoints, standardized how incident details were recorded under tight deadlines, and escalated early behavioral pattern shifts.\n"
-                "• Result: Maintained a 100% audit-accuracy record with zero compliance deficiencies—the exact investigative rigor I bring to data QA, fraud/AML triage, and anomaly reporting."
-            ),
+            "star": NL.join([
+                "• Situation: During 12- to 16-hour institutional shifts at CoreCivic, accurate headcounts, movement logs, and compliance audits are critical to facility safety and regulatory standards.",
+                "• Task: Ensure 100% documentation accuracy across daily inspections while spotting behavioral or procedural anomalies early.",
+                "• Action: Cross-checked shift logs against physical audit checkpoints, standardized how incident details were recorded under tight deadlines, and escalated early behavioral pattern shifts.",
+                "• Result: Maintained a 100% audit-accuracy record with zero compliance deficiencies—the exact investigative rigor I bring to data QA, fraud/AML triage, and anomaly reporting.",
+            ]),
         },
         {
             "prompt": "Walk me through a messy dataset you cleaned and turned into an actionable business recommendation.",
-            "star": (
-                "• Situation: Analyzed 12 monthly Chicago Divvy bikeshare files totaling over 4.68 million rides to understand how casual riders differed from annual members.\n"
-                "• Task: Merge inconsistent monthly schemas and isolate actionable behavioral drivers for a membership conversion strategy.\n"
-                "• Action: Cleaned and unified all 12 tables in BigQuery SQL and Google Sheets, filtering out null coordinates, test stations, and negative/zero-second trip anomalies before segmenting ride duration and day-of-week patterns in Tableau.\n"
-                "• Result: Discovered casual riders averaged 51% longer trips and surged 86% on weekends, backing a targeted weekend-pass-to-annual-membership campaign."
-            ),
+            "star": NL.join([
+                "• Situation: Analyzed 12 monthly Chicago Divvy bikeshare files totaling over 4.68 million rides to understand how casual riders differed from annual members.",
+                "• Task: Merge inconsistent monthly schemas and isolate actionable behavioral drivers for a membership conversion strategy.",
+                "• Action: Cleaned and unified all 12 tables in BigQuery SQL and Google Sheets, filtering out null coordinates, test stations, and negative/zero-second trip anomalies before segmenting ride duration and day-of-week patterns in Tableau.",
+                "• Result: Discovered casual riders averaged 51% longer trips and surged 86% on weekends, backing a targeted weekend-pass-to-annual-membership campaign.",
+            ]),
         },
         {
             "prompt": "How have you used automation or technical tools to solve a real workflow problem?",
-            "star": (
-                "• Situation: Manually searching multiple job boards for entry-level data roles without a 4-year degree requirement was repetitive and prone to duplicate listings.\n"
-                "• Task: Build an automated daily ingestion and filtering system tailored to exact salary, location, and skill criteria.\n"
-                "• Action: Built a Python + GitHub Actions + PostgreSQL (Supabase) pipeline pulling from 10+ REST APIs/RSS feeds with regex validation and 24-character SHA-256 deduplication, paired with a mobile Streamlit dashboard.\n"
-                "• Result: Automated daily collection, eliminated duplicate entries, and created a live tracking and SQL practice environment."
-            ),
+            "star": NL.join([
+                "• Situation: Manually searching multiple job boards for entry-level data roles without a 4-year degree requirement was repetitive and prone to duplicate listings.",
+                "• Task: Build an automated daily ingestion and filtering system tailored to exact salary, location, and skill criteria.",
+                "• Action: Built a Python + GitHub Actions + PostgreSQL (Supabase) pipeline pulling from 10+ REST APIs/RSS feeds with regex validation and 24-character SHA-256 deduplication, paired with a mobile Streamlit dashboard.",
+                "• Result: Automated daily collection, eliminated duplicate entries, and created a live tracking and SQL practice environment.",
+            ]),
         },
     ]
 
@@ -1092,7 +1233,7 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf.set_x(sx)
     pdf.set_font("Helvetica", "B", 8.2)
     pdf.set_text_color(*BODY)
-    pdf.multi_cell(sw, 3.8, "Google Data Analytics" + chr(10) + "Certificate")
+    pdf.multi_cell(sw, 3.8, "Google Data Analytics" + NL + "Certificate")
     pdf.set_x(sx)
     pdf.set_font("Helvetica", "", 7.8)
     pdf.set_text_color(*MUTED)
@@ -1132,7 +1273,7 @@ def generate_tailored_resume_pdf(title: str, company: str, kit: dict) -> bytes:
     pdf.set_x(sx)
     pdf.set_font("Helvetica", "", 7.8)
     pdf.set_text_color(*BODY)
-    pdf.multi_cell(sw, 3.8, "Tableau Desktop Specialist" + chr(10) + "Coursework (2026)")
+    pdf.multi_cell(sw, 3.8, "Tableau Desktop Specialist" + NL + "Coursework (2026)")
 
     pdf.set_y(content_top + 3)
 
@@ -1244,7 +1385,7 @@ def generate_cover_letter_pdf(job: dict) -> bytes:
     pdf.set_text_color(*BODY)
 
     full_cl = generate_cover_letter(job)
-    sep = chr(10) + chr(10)
+    sep = NL + NL
     parts = full_cl.split(sep, 1)
     body_text = parts[1] if len(parts) > 1 else full_cl
     body_text = body_text.replace("Christopher Tautimez Cordova", "").strip()
@@ -1727,24 +1868,26 @@ tab1, tab2, tab3, tab4 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅
 with tab1:
     c1, c2 = st.columns([2, 1])
     with c1:
-        loc_filter = st.radio("Location", ["All", "Remote", "Tucson"], horizontal=True)
+        exp_filter = st.radio(
+            "Experience Cap",
+            ["0–1 Yr Only", "Up to 2 Yrs", "All"],
+            horizontal=True,
+            index=0,
+        )
     with c2:
         fresh_only = st.toggle("Last 3 Days", value=False)
 
-    exp_filter = st.radio(
-        "Experience Cap",
-        ["0–1 Yr Only", "Up to 2 Yrs", "All"],
-        horizontal=True,
-        index=0,
-    )
+    t_row1_c1, t_row1_c2 = st.columns(2)
+    with t_row1_c1:
+        remote_only = st.toggle("Fully Remote Only", value=True)
+    with t_row1_c2:
+        ft_only = st.toggle("Full-Time / No Intern", value=True)
 
-    fc1, fc2, fc3 = st.columns(3)
-    with fc1:
+    t_row2_c1, t_row2_c2 = st.columns(2)
+    with t_row2_c1:
         hide_bachelors = st.toggle("No Bachelor's Req", value=True)
-    with fc2:
-        us_only = st.toggle("US / Remote Only", value=True)
-    with fc3:
-        w2_only = st.toggle("Hide 1099", value=False)
+    with t_row2_c2:
+        us_only = st.toggle("US-Eligible Only", value=True)
 
     uploaded_resume = st.file_uploader(
         "📄 Upload Resume PDF to Rank & Filter Matching Jobs",
@@ -1762,10 +1905,12 @@ with tab1:
             st.warning(f"Could not read PDF text: {pdf_err}")
 
     jobs = list(new_jobs_all)
-    if loc_filter != "All":
-        jobs = [j for j in jobs if loc_filter.lower() in (j.get("location") or "").lower()]
     if us_only:
         jobs = [j for j in jobs if is_us_or_remote_location(j)]
+    if remote_only:
+        jobs = [j for j in jobs if is_fully_remote_job(j)]
+    if ft_only:
+        jobs = [j for j in jobs if is_fulltime_non_intern_job(j)]
     if fresh_only:
         cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)
         filtered_fresh = []
@@ -1777,8 +1922,6 @@ with tab1:
             except Exception:
                 filtered_fresh.append(j)
         jobs = filtered_fresh
-    if w2_only:
-        jobs = [j for j in jobs if "Contractor / 1099" not in compute_skills_and_flags(j)[1]]
 
     scored_jobs = []
     for j in jobs:
@@ -1806,7 +1949,7 @@ with tab1:
     jobs = scored_jobs
 
     if not jobs:
-        st.info("No matching unreviewed jobs for these filters. Try widening your filter or run Daily Job Sync in GitHub Actions.")
+        st.info("No matching unreviewed jobs for these filters. Try widening a toggle or run Daily Job Sync in GitHub Actions.")
     else:
         render_swipe_deck(SUPABASE_URL, SUPABASE_KEY, jobs)
 
@@ -1920,7 +2063,7 @@ with tab2:
                 )
 
             st.markdown("**💻 Live SQL Sandbox (`table: drill_data`)**")
-            default_query = "SELECT *" + chr(10) + "FROM drill_data" + chr(10) + "LIMIT 10;"
+            default_query = NL.join(["SELECT *", "FROM drill_data", "LIMIT 10;"])
             user_sql = st.text_area(
                 "Write your SQL query:",
                 value=default_query,
@@ -2137,15 +2280,16 @@ with tab3:
             st.plotly_chart(fig_src, use_container_width=True)
 
             top_skill = skill_counter.most_common(1)[0][0] if skill_counter else "SQL"
-            post_text = (
-                f"Instead of endlessly refreshing job boards, I built my own data pipeline to hunt for junior analyst roles 🚀\n\n"
-                f"Analyst Launchpad — built with Python, Supabase (PostgreSQL), GitHub Actions, Plotly & Streamlit.\n\n"
-                f"• {len(new_jobs_all) + total_applied} tracked roles across automated feeds (Adzuna, Greenhouse, Lever, Ashby & more)\n"
-                f"• Top requested skill in my pipeline: {top_skill}\n"
-                f"• {no_deg_total} open roles flagged without a hard bachelor's degree requirement\n\n"
-                f"Portfolio on Kaggle: https://www.kaggle.com/christophertautimez\n"
-                f"#DataAnalytics #SQL #Python #Streamlit #BuildInPublic"
-            )
+            post_text = f"""Instead of endlessly refreshing job boards, I built my own data pipeline to hunt for junior analyst roles 🚀
+
+Analyst Launchpad — built with Python, Supabase (PostgreSQL), GitHub Actions, Plotly & Streamlit.
+
+• {len(new_jobs_all) + total_applied} tracked roles across automated feeds (Adzuna, Greenhouse, Lever, Ashby & more)
+• Top requested skill in my pipeline: {top_skill}
+• {no_deg_total} open roles flagged without a hard bachelor's degree requirement
+
+Portfolio on Kaggle: https://www.kaggle.com/christophertautimez
+#DataAnalytics #SQL #Python #Streamlit #BuildInPublic"""
             st.text_area("📣 LinkedIn 'Build in Public' Post (Copy & Paste):", value=post_text, height=190)
 
         now_utc = datetime.datetime.now(datetime.timezone.utc)
@@ -2301,7 +2445,7 @@ with tab4:
         st.text_area("Copy Summary into Resume:", value=kit["summary"], height=120, key="tailored_summary_box")
 
         st.markdown("### 2. Top Ranked Resume Bullets for This Role")
-        formatted_bullets = chr(10).join(f"• {b['bullet']}" for b in kit["top_bullets"])
+        formatted_bullets = NL.join(f"• {b['bullet']}" for b in kit["top_bullets"])
         for b in kit["top_bullets"]:
             st.markdown(f"- **[{b['project']}]** {b['bullet']}")
         st.text_area("Copy Top 6 Bullets:", value=formatted_bullets, height=170, key="tailored_bullets_box")
