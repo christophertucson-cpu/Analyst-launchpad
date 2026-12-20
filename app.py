@@ -282,7 +282,7 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
 @st.cache_data(ttl=180, show_spinner=False)
-def fetch_jobs_by_status(status: str, limit: int = 150) -> list[dict]:
+def fetch_jobs_by_status(status: str, limit: int = 200) -> list[dict]:
     res = (
         supabase.table("jobs")
         .select("*")
@@ -315,7 +315,7 @@ FLAG_CHECKS = {
     "Travel Required": r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b",
     "Hybrid": r"\bhybrid\s+(?:work(?:ing|place)?|schedule|role|position|environment|arrangement|policy|office|location)\b",
     "Part-Time": r"\bpart[-\s]?time\b",
-    "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught)\b",
+    "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught|certificat(?:e|ion))\b",
 }
 
 # --- SMART JOB FILTER PATTERNS ---
@@ -354,7 +354,6 @@ HYBRID_ONSITE_RE = re.compile(
     r"|\b(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\s+(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site|in[-\s]?person)\b"
     r"|\b(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site)\s+(?:at\s+least\s+)?(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\b"
     r"|\b(?:must|required\s+to|expected\s+to)\s+(?:commute|be\s+able\s+to\s+commute|work\s+on[-\s]?site|work\s+in[-\s]?office|report\s+to\s+(?:the\s+)?office)\b"
-    r"|\bthis\s+(?:role|position)\s+is\s+(?:not\s+remote|on[-\s]?site|in[-\s]?office|based\s+in\s+our|located\s+in\s+our)\b"
     r"|\bcommut(?:able|ing)\s+distance\b)",
     re.IGNORECASE,
 )
@@ -369,10 +368,7 @@ NON_FULLTIME_DESC_RE = re.compile(
     r"|\bthis\s+is\s+a\s+(?:part[-\s]?time|temporary|seasonal|freelance|contract|1099|paid\s+internship|unpaid\s+internship)\b"
     r"|\b(?:summer|fall|spring|winter)\s+20\d{2}\s+intern(?:ship)?\b"
     r"|\bcurrently\s+enrolled\s+in\s+(?:a|an)\s+(?:undergraduate|bachelor|master|degree|college|university)\b"
-    r"|\bpursuing\s+(?:a|an)\s+(?:bachelor|master|b\.?s\.?|b\.?a\.?|degree)\b"
-    r"|\b(?:10|15|20|24|25)\s*[-–—to]+\s*(?:20|25|28|29|30)\s*hours?\s*(?:per|/)\s*week\b"
-    r"|\bindependent\s+contractor\s+(?:role|position|agreement)\b"
-    r"|\b(?:1099|c2c|corp[-\s]to[-\s]corp)\s+(?:only|position|role|contract)\b)",
+    r"|\bpursuing\s+(?:a|an)\s+(?:bachelor|master|b\.?s\.?|b\.?a\.?|degree)\b)",
     re.IGNORECASE,
 )
 
@@ -426,8 +422,8 @@ DEGREE_MENTION_RE = re.compile(
 DEGREE_FLEXIBLE_RE = re.compile(
     r"\b(?:preferred|plus|nice\s+to\s+have|desired|ideally|optional|not\s+required|no\s+degree|"
     r"equivalent\s+(?:work\s+|practical\s+|professional\s+)?experience|in\s+lieu\s+of|"
-    r"combination\s+of\s+education|or\s+equivalent|bootcamp|certificate|self[-\s]?taught|"
-    r"associate(?:'s|s)?\s+degree|high\s+school|ged)\b",
+    r"combination\s+of\s+education|or\s+equivalent|bootcamp|certificat(?:e|ion)|self[-\s]?taught|"
+    r"associate(?:'s|s)?\s+degree|high\s+school|ged|relevant\s+coursework|portfolio)\b",
     re.IGNORECASE,
 )
 
@@ -760,7 +756,7 @@ def is_fully_remote_job(job: dict) -> bool:
         return False
     return bool(
         re.search(r"\b(?:remote|work\s+from\s+home|wfh|telecommute|anywhere|distributed|virtual)\b", loc, re.IGNORECASE)
-        or re.search(r"\b(?:100%\s*remote|fully\s+remote|remote[-\s]?first|remote\s+(?:role|position|opportunity|work)|work\s+from\s+home)\b", desc, re.IGNORECASE)
+        or re.search(r"\b(?:100%\s*remote|fully\s+remote|remote[-\s]?first|remote\s+(?:role|position|opportunity|work|eligible)|work\s+from\s+home)\b", desc, re.IGNORECASE)
     )
 
 
@@ -859,7 +855,6 @@ def extract_salary_from_text(description: str) -> tuple[int | None, int | None, 
         except ValueError:
             return None
 
-    # 1. Annual range: "$65,000 - $85,000", "$70k to $90k", "USD 75,000.00 - 95,000.00"
     annual_range = re.search(
         r"(?:\$|usd\s*\$?)\s*(\d{2,3}(?:,\d{3})+(?:\.\d{2})?|\d{2,3}\s*[kK])"
         r"\s*(?:-|–|—|to)\s*"
@@ -874,7 +869,6 @@ def extract_salary_from_text(description: str) -> tuple[int | None, int | None, 
             lo, hi = min(lo, hi), max(lo, hi)
             return lo, hi, f"${lo:,.0f} – ${hi:,.0f} / yr"
 
-    # 2. Hourly range: "$24 - $32 / hr", "$26.50 to $34.00 per hour"
     hourly_range = re.search(
         r"\$\s*(\d{2,3}(?:\.\d{1,2})?)\s*(?:-|–|—|to)\s*\$?\s*(\d{2,3}(?:\.\d{1,2})?)"
         r"\s*(?:/\s*h(?:ou)?r|per\s+h(?:ou)?r|\bhr\b|\bhourly\b)",
@@ -891,7 +885,6 @@ def extract_salary_from_text(description: str) -> tuple[int | None, int | None, 
                 f"${lo_h:g} – ${hi_h:g} / hr (~${int(lo_h * 2080):,}–${int(hi_h * 2080):,}/yr)",
             )
 
-    # 3. Single annual figure near a pay keyword
     single_annual = re.search(
         r"(?:salary|compensation|base\s+pay|pay\s+range|starting\s+at|annual\s+pay)[^$]{0,45}"
         r"\$\s*(\d{2,3}(?:,\d{3})+(?:\.\d{2})?|\d{2,3}\s*[kK])",
@@ -903,7 +896,6 @@ def extract_salary_from_text(description: str) -> tuple[int | None, int | None, 
         if val and 25000 <= val <= 350000:
             return val, val, f"~${val:,.0f} / yr"
 
-    # 4. Single hourly rate: "$28.50/hr"
     single_hourly = re.search(
         r"\$\s*(\d{2,3}(?:\.\d{1,2})?)\s*(?:/\s*h(?:ou)?r|per\s+h(?:ou)?r|\bhourly\b)",
         clean,
@@ -986,6 +978,22 @@ def score_job_against_resume(job: dict, resume_profile: dict | None) -> tuple[in
         score = int(round(58 + min(25, domain_overlap * 6) + no_deg_bonus))
 
     return min(99, max(45, score)), (overlap_skills or job_skills)
+
+
+def compute_priority_rank(job: dict, fit_pct: int, min_yrs: int | None, requires_degree: bool) -> float:
+    """Pins 0-1 yr + Fully Remote + No-Degree roles to the front without deleting stretch roles."""
+    score = float(fit_pct)
+    if min_yrs is not None and min_yrs <= 1:
+        score += 18
+    elif min_yrs == 2:
+        score += 6
+    if not requires_degree:
+        score += 12
+    if is_fully_remote_job(job):
+        score += 10
+    if is_fulltime_non_intern_job(job):
+        score += 6
+    return score
 
 
 def generate_cover_letter(job: dict) -> str:
@@ -1842,8 +1850,8 @@ with h_col2:
         st.toast("Cache refreshed!", icon="🔄")
         st.rerun()
 
-new_jobs_all = fetch_jobs_by_status("new", 150)
-applied_jobs_all = fetch_jobs_by_status("applied", 150)
+new_jobs_all = fetch_jobs_by_status("new", 200)
+applied_jobs_all = fetch_jobs_by_status("applied", 200)
 interviews_total = sum(1 for j in applied_jobs_all if (j.get("stage") or "") in ("Screening", "Interviewing", "Offer"))
 resp_pct = round((interviews_total / len(applied_jobs_all)) * 100, 1) if applied_jobs_all else 0.0
 no_deg_total = sum(1 for j in new_jobs_all if not classify_degree_requirement(j)[0])
@@ -1863,7 +1871,7 @@ st.markdown(
 tab1, tab2, tab3, tab4 = st.tabs(["💼 Swipe Jobs", "🛠️ Daily Drill", "✅ Applied", "🎯 Tailor & Prep"])
 
 # ==========================================
-# TAB 1: SWIPE DECK + SMART FILTERS
+# TAB 1: SWIPE DECK + WIDE-NET RANKING
 # ==========================================
 with tab1:
     c1, c2 = st.columns([2, 1])
@@ -1872,20 +1880,20 @@ with tab1:
             "Experience Cap",
             ["0–1 Yr Only", "Up to 2 Yrs", "All"],
             horizontal=True,
-            index=0,
+            index=2,  # Default to All so best 0-1 yr roles are ranked first without hiding the deck
         )
     with c2:
         fresh_only = st.toggle("Last 3 Days", value=False)
 
     t_row1_c1, t_row1_c2 = st.columns(2)
     with t_row1_c1:
-        remote_only = st.toggle("Fully Remote Only", value=True)
+        remote_only = st.toggle("Fully Remote Only", value=False)
     with t_row1_c2:
-        ft_only = st.toggle("Full-Time / No Intern", value=True)
+        ft_only = st.toggle("Full-Time / No Intern", value=False)
 
     t_row2_c1, t_row2_c2 = st.columns(2)
     with t_row2_c1:
-        hide_bachelors = st.toggle("No Bachelor's Req", value=True)
+        hide_bachelors = st.toggle("No Bachelor's Req", value=False)
     with t_row2_c2:
         us_only = st.toggle("US-Eligible Only", value=True)
 
@@ -1900,7 +1908,7 @@ with tab1:
         try:
             resume_profile = extract_resume_profile(uploaded_resume)
             st.caption(f"Detected Resume Stack: {', '.join(resume_profile['skills']) or 'Core Analytics'}")
-            strong_match_only = st.toggle("Strong Resume Match Only (70%+ Fit)", value=True)
+            strong_match_only = st.toggle("Strong Resume Match Only (70%+ Fit)", value=False)
         except Exception as pdf_err:
             st.warning(f"Could not read PDF text: {pdf_err}")
 
@@ -1939,17 +1947,19 @@ with tab1:
         if strong_match_only and fit_pct < 70:
             continue
 
+        priority = compute_priority_rank(j, fit_pct, min_yrs, requires_degree)
         j_copy = dict(j)
         j_copy["_exp_label"] = exp_label
         j_copy["_override_match_pct"] = fit_pct
         j_copy["_override_skills"] = matched_list
+        j_copy["_priority_rank"] = priority
         scored_jobs.append(j_copy)
 
-    scored_jobs.sort(key=lambda x: x["_override_match_pct"], reverse=True)
+    scored_jobs.sort(key=lambda x: x["_priority_rank"], reverse=True)
     jobs = scored_jobs
 
     if not jobs:
-        st.info("No matching unreviewed jobs for these filters. Try widening a toggle or run Daily Job Sync in GitHub Actions.")
+        st.info("No matching unreviewed jobs for these filters. Try turning off a toggle or running Daily Job Sync in GitHub Actions.")
     else:
         render_swipe_deck(SUPABASE_URL, SUPABASE_KEY, jobs)
 
