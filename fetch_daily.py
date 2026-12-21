@@ -17,52 +17,20 @@ USAJOBS_EMAIL = os.environ.get("USAJOBS_EMAIL", "")
 
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
-MIN_SALARY = 47000
-MAX_YEARS_EXPERIENCE = 3  # Wide net (0-3 yrs) into Supabase; app.py ranks 0-1 yr first
-
+MIN_SALARY = 55000
+MAX_YEARS_EXPERIENCE = 2  # Junior / Entry-Level (0-2 yrs max)
 NL = chr(10)
 
 FILTER_STATS = {
     "kept": 0,
     "dropped_title": 0,
     "dropped_not_fulltime": 0,
+    "dropped_not_remote": 0,
     "dropped_location": 0,
     "dropped_experience": 0,
+    "dropped_degree": 0,
     "dropped_salary": 0,
 }
-
-# 1. Greenhouse Boards (zero-key public JSON)
-GREENHOUSE_BOARDS = [
-    "stripe", "databricks", "cloudflare", "gitlab", "discord",
-    "robinhood", "coinbase", "chime", "plaid", "gusto",
-    "brex", "ramp", "airtable", "notion", "figma",
-    "dropbox", "instacart", "doordash", "lyft", "affirm",
-    "sofi", "toast", "hubspot", "datadog", "snowflake",
-    "mongodb", "elastic", "twilio", "okta", "samsara",
-    "flexport", "opendoor", "zillow", "wayfair", "chewy",
-    "peloton", "duolingo", "squarespace", "vimeo", "reddit",
-    "pinterest", "wex",
-]
-
-# 2. Lever Boards (zero-key public JSON)
-LEVER_BOARDS = [
-    "netflix", "spotify", "netlify", "postman", "webflow",
-    "palantir", "scaleai", "benchling", "ro", "hingehealth",
-    "outreach", "lattice", "attentive", "klaviyo", "canva",
-    "miro", "zapier",
-]
-
-# 3. Ashby Boards (zero-key public JSON)
-ASHBY_BOARDS = [
-    "linear", "vercel", "supabase", "retool", "ramp",
-    "deel", "vanta", "posthog", "loom", "mermaid",
-    "openai", "anthropic", "perplexity", "replit",
-]
-
-# 4. Workable Boards (zero-key public JSON)
-WORKABLE_BOARDS = [
-    "healthline", "smartsheet", "bamboohr",
-]
 
 INCLUDE_TITLE_PATTERNS = [
     r"\bdata\s+analyst\b",
@@ -126,7 +94,6 @@ INCLUDE_TITLE_PATTERNS = [
     r"\bqa\s+analyst\b",
 ]
 
-# Excludes senior/II+ titles, internships, part-time, contract, and temp titles
 EXCLUDE_TITLE_PATTERNS = [
     r"\bsenior\b",
     r"\bsr\.?\b",
@@ -157,6 +124,9 @@ EXCLUDE_TITLE_PATTERNS = [
     r"\bfreelance\b",
     r"\bper\s+diem\b",
     r"\bprn\b",
+    r"\bhybrid\b",
+    r"\bon[-\s]?site\b",
+    r"\bin[-\s]?office\b",
 ]
 
 SKILL_CHECKS = {
@@ -176,10 +146,7 @@ SKILL_CHECKS = {
 }
 
 FLAG_CHECKS = {
-    "Contractor / 1099": r"\b(?:contractor|1099|independent\s+contractor|c2c|corp[-\s]to[-\s]corp)\b",
     "Travel Required": r"\b(?:travel\s+(?:is\s+)?required|traveling\s+in|onsite\s+projects|up\s+to\s+\d+%\s+travel)\b",
-    "Hybrid": r"\bhybrid\s+(?:work(?:ing|place)?|schedule|role|position|environment|arrangement|policy|office|location)\b",
-    "Part-Time": r"\bpart[-\s]?time\b",
     "No-Degree Signal": r"\b(?:equivalent\s+experience|in\s+lieu\s+of\s+(?:a\s+)?degree|degree\s+(?:is\s+)?preferred|no\s+degree\s+required|bootcamp|self[-\s]?taught|certificat(?:e|ion))\b",
 }
 
@@ -194,21 +161,44 @@ NON_FULLTIME_DESC_RE = re.compile(
     r"|\bthis\s+is\s+a\s+(?:part[-\s]?time|temporary|seasonal|freelance|contract|1099|paid\s+internship|unpaid\s+internship)\b"
     r"|\b(?:summer|fall|spring|winter)\s+20\d{2}\s+intern(?:ship)?\b"
     r"|\bcurrently\s+enrolled\s+in\s+(?:a|an)\s+(?:undergraduate|bachelor|master|degree|college|university)\b"
-    r"|\bpursuing\s+(?:a|an)\s+(?:bachelor|master|b\.?s\.?|b\.?a\.?|degree)\b)",
+    r"|\bpursuing\s+(?:a|an)\s+(?:bachelor|master|b\.?s\.?|b\.?a\.?|degree)\b"
+    r"|\b(?:10|15|20|24|25)\s*[-–—to]+\s*(?:20|25|28|29|30)\s*hours?\s*(?:per|/)\s*week\b"
+    r"|\bindependent\s+contractor\s+(?:role|position|agreement)\b"
+    r"|\b(?:1099|c2c|corp[-\s]to[-\s]corp)\s+(?:only|position|role|contract)\b)",
     re.IGNORECASE,
 )
 
+# --- STRICT FULLY-REMOTE PATTERNS ---
 HYBRID_ONSITE_LOC_RE = re.compile(
     r"\b(?:hybrid|on[-\s]?site|in[-\s]?office|in[-\s]?person)\b",
     re.IGNORECASE,
 )
 
-REMOTE_LOC_SIGNAL_RE = re.compile(
-    r"\b(?:remote|work\s+from\s+home|wfh|telecommute|anywhere|distributed|virtual)\b",
+HYBRID_ONSITE_DESC_RE = re.compile(
+    r"(?:\bhybrid\s+(?:work(?:ing|place)?|schedule|role|position|environment|arrangement|policy|office|location|setting|opportunity|team)\b"
+    r"|\b(?:work(?:ing|place)?\s+(?:model|type|style|arrangement)|location\s+type)\s*[:\-]\s*(?:hybrid|on[-\s]?site|in[-\s]?office)\b"
+    r"|\b(?:is|operates\s+(?:on|in)\s+a|follows\s+a)\s+hybrid\b"
+    r"|\bhybrid\s*\(\s*\d|\b#li[-\s]?(?:hybrid|onsite)\b"
+    r"|\b(?:on[-\s]?site|in[-\s]?office|in[-\s]?person)\s+(?:role|position|work|requirement|required|only|attendance|presence|days?|schedule)\b"
+    r"|\b(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\s+(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site|in[-\s]?person)\b"
+    r"|\b(?:in(?:\s+the)?\s+(?:office|hub)|on[-\s]?site)\s+(?:at\s+least\s+)?(?:[1-5]|one|two|three|four|five)\s*(?:\+|[-–—to]+\s*[2-5])?\s*days?\s*(?:a|per|/)\s*week\b"
+    r"|\b(?:must|required\s+to|expected\s+to)\s+(?:commute|be\s+able\s+to\s+commute|work\s+on[-\s]?site|work\s+in[-\s]?office|report\s+to\s+(?:the\s+)?office)\b"
+    r"|\bthis\s+(?:role|position)\s+is\s+(?:not\s+remote|on[-\s]?site|in[-\s]?office|based\s+in\s+our|located\s+in\s+our)\b"
+    r"|\bcommut(?:able|ing)\s+distance\b)",
     re.IGNORECASE,
 )
 
-# --- US LOCATION FILTER PATTERNS ---
+REMOTE_LOC_SIGNAL_RE = re.compile(
+    r"\b(?:remote|work\s+from\s+home|wfh|telecommute|anywhere|distributed|virtual|flexible)\b",
+    re.IGNORECASE,
+)
+
+REMOTE_DESC_SIGNAL_RE = re.compile(
+    r"\b(?:100%\s*remote|fully\s+remote|remote[-\s]?first|remote\s+(?:role|position|opportunity|work|friendly|eligible)|work\s+from\s+home|telework\s+eligible|work\s+from\s+anywhere)\b",
+    re.IGNORECASE,
+)
+
+# --- US-ELIGIBLE LOCATION PATTERNS ---
 US_SIGNAL_RE = re.compile(
     r"(?:\b(?:united\s+states|u\.s\.a?\.?|usa|us\s+remote|remote\s*[-–—(]?\s*us|north\s+america|worldwide|anywhere|global)\b"
     r"|,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b"
@@ -328,6 +318,31 @@ def is_full_time_non_intern(title: str, full_desc: str, employment_type: str = "
     if NON_FULLTIME_DESC_RE.search(full_desc):
         return False
     return True
+
+
+def is_fully_remote(
+    location: str,
+    full_desc: str,
+    workplace_type: str = "",
+    is_remote_board: bool = False,
+) -> bool:
+    wp = (workplace_type or "").strip().lower()
+    loc = (location or "").strip()
+
+    if wp and wp not in ("remote", "unspecified", ""):
+        return False
+    if loc and HYBRID_ONSITE_LOC_RE.search(loc):
+        return False
+    if full_desc and HYBRID_ONSITE_DESC_RE.search(full_desc):
+        return False
+
+    if wp == "remote" or is_remote_board:
+        return True
+    if loc and REMOTE_LOC_SIGNAL_RE.search(loc):
+        return True
+    if full_desc and REMOTE_DESC_SIGNAL_RE.search(full_desc):
+        return True
+    return False
 
 
 def is_us_or_remote_location(location: str, description: str) -> bool:
@@ -478,16 +493,14 @@ def meets_salary_floor(sal_min: int | None, sal_max: int | None) -> bool:
     high = sal_max or 0
     low = sal_min or 0
     if high == 0 and low == 0:
-        return True
+        return True  # Keep unlisted salaries; drop anything explicitly below $55k
     return max(high, low) >= MIN_SALARY
 
 
-def extract_skills_and_flags(title: str, description: str, degree_signal: str, workplace_type: str = "") -> tuple[list[str], list[str]]:
+def extract_skills_and_flags(title: str, description: str, degree_signal: str) -> tuple[list[str], list[str]]:
     text = f"{title} {description}"
     skills = [k for k, pat in SKILL_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
     flags = [k for k, pat in FLAG_CHECKS.items() if re.search(pat, text, re.IGNORECASE)]
-    if workplace_type.lower() == "hybrid" and "Hybrid" not in flags:
-        flags.append("Hybrid")
     if degree_signal in ("No-Degree Signal", "Degree Preferred Only") and "No-Degree Signal" not in flags:
         flags.append("No-Degree Signal")
     return skills, flags
@@ -505,6 +518,7 @@ def normalize_job(
     experience_required: str | None = None,
     workplace_type: str = "",
     employment_type: str = "",
+    is_remote_board: bool = False,
 ) -> dict | None:
     if not title or not company or not apply_url:
         return None
@@ -516,26 +530,34 @@ def normalize_job(
     full_desc = strip_html(description)
     clean_desc = full_desc[:4000]
 
-    # 1. Hard-block internships, part-time, contracts
+    # Gate 1: Full-time only (no internships, part-time, contracts)
     if not is_full_time_non_intern(title, full_desc, employment_type):
         FILTER_STATS["dropped_not_fulltime"] += 1
         return None
 
-    # 2. Hard-block non-US onsite listings
+    # Gate 2: Strictly fully remote (no hybrid or onsite)
+    if not is_fully_remote(location or "", full_desc, workplace_type, is_remote_board):
+        FILTER_STATS["dropped_not_remote"] += 1
+        return None
+
+    # Gate 3: US-eligible location
     if not is_us_or_remote_location(location or "", full_desc):
         FILTER_STATS["dropped_location"] += 1
         return None
 
-    # 3. Allow 0-3 yrs into Supabase; app.py sorts 0-1 yr to the very top
+    # Gate 4: Junior / Entry-level (0-2 yrs max)
     min_yrs, parsed_exp_label = parse_experience_requirement(title, desc_with_lines)
     if min_yrs is not None and min_yrs > MAX_YEARS_EXPERIENCE:
         FILTER_STATS["dropped_experience"] += 1
         return None
 
-    # 4. Tag degree flexibility instead of dropping at ingest
-    _, degree_signal = classify_degree_requirement(desc_with_lines)
+    # Gate 5: No hard Bachelor's/Master's/PhD requirement
+    requires_degree, degree_signal = classify_degree_requirement(desc_with_lines)
+    if requires_degree:
+        FILTER_STATS["dropped_degree"] += 1
+        return None
 
-    # 5. Resolve salary from API first, then scan full description
+    # Gate 6: $55,000+ salary floor (API fields + full-description parser)
     sal_lo = parse_numeric_salary(salary_min)
     sal_hi = parse_numeric_salary(salary_max)
     if not sal_lo and not sal_hi:
@@ -545,11 +567,11 @@ def normalize_job(
         FILTER_STATS["dropped_salary"] += 1
         return None
 
-    skills, flags = extract_skills_and_flags(title, full_desc, degree_signal, workplace_type)
+    skills, flags = extract_skills_and_flags(title, full_desc, degree_signal)
     FILTER_STATS["kept"] += 1
 
-    final_loc = (location or "Remote").strip()
-    if workplace_type.lower() == "remote" and not REMOTE_LOC_SIGNAL_RE.search(final_loc):
+    final_loc = (location or "Remote (US)").strip()
+    if not REMOTE_LOC_SIGNAL_RE.search(final_loc):
         final_loc = f"Remote ({final_loc})" if final_loc else "Remote (US)"
 
     return {
@@ -570,12 +592,222 @@ def normalize_job(
     }
 
 
+# ==========================================
+# HIGH-VOLUME REMOTE-FIRST SOURCES
+# ==========================================
+
+def fetch_himalayas_search() -> list[dict]:
+    """Searches 95,000+ remote jobs directly via Himalayas Search API (no key needed)."""
+    jobs = []
+    queries = [
+        "data analyst",
+        "reporting analyst",
+        "business intelligence analyst",
+        "operations analyst",
+        "SQL analyst",
+        "fraud analyst",
+        "compliance analyst",
+        "data specialist",
+    ]
+    for q in queries:
+        for page in (1, 2, 3):
+            try:
+                r = requests.get(
+                    "https://himalayas.app/jobs/api/search",
+                    params={
+                        "q": q,
+                        "country": "US",
+                        "employment_type": "Full Time",
+                        "ai_training": "hide",
+                        "sort": "recent",
+                        "page": page,
+                    },
+                    timeout=20,
+                )
+                if r.status_code == 429:
+                    break
+                r.raise_for_status()
+                items = r.json().get("jobs", [])
+                if not items:
+                    break
+                for item in items:
+                    loc_list = item.get("locationRestrictions") or []
+                    loc_names = []
+                    for loc_item in loc_list:
+                        if isinstance(loc_item, dict):
+                            loc_names.append(loc_item.get("name") or loc_item.get("alpha2") or "")
+                        else:
+                            loc_names.append(str(loc_item))
+                    loc = ", ".join(x for x in loc_names if x) or "Remote (US)"
+                    job = normalize_job(
+                        title=item.get("title", ""),
+                        company=item.get("companyName", ""),
+                        location=loc,
+                        apply_url=item.get("applicationLink") or item.get("guid", ""),
+                        description=item.get("description", ""),
+                        source_platform="Himalayas",
+                        salary_min=item.get("minSalary"),
+                        salary_max=item.get("maxSalary"),
+                        employment_type=item.get("employmentType") or "Full Time",
+                        is_remote_board=True,
+                    )
+                    if job:
+                        jobs.append(job)
+            except Exception as e:
+                print(f"[Himalayas '{q}' p{page}] error: {e}")
+                break
+    return jobs
+
+
+def fetch_remotefirstjobs() -> list[dict]:
+    """Pulls remote jobs directly from 21,000+ company career pages (no key needed)."""
+    jobs = []
+    queries = [
+        "data analyst",
+        "reporting analyst",
+        "operations analyst",
+        "business intelligence",
+        "data specialist",
+        "risk compliance analyst",
+    ]
+    for q in queries:
+        try:
+            r = requests.get(
+                "https://remotefirstjobs.com/api/search-jobs",
+                params={"query": q, "page": 1},
+                headers={"User-Agent": "AnalystLaunchpad/2.0"},
+                timeout=20,
+            )
+            if r.status_code != 200:
+                continue
+            data = r.json()
+            items = data.get("jobs") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            for item in items:
+                loc = item.get("location") or item.get("locations") or "Remote"
+                if isinstance(loc, list):
+                    loc = ", ".join(str(x) for x in loc)
+                job = normalize_job(
+                    title=item.get("title", ""),
+                    company=item.get("company") or item.get("company_name") or "",
+                    location=str(loc),
+                    apply_url=item.get("url") or item.get("apply_url") or "",
+                    description=item.get("description") or item.get("summary") or "",
+                    source_platform="Remote First Jobs",
+                    salary_min=item.get("salary_min") or item.get("min_salary"),
+                    salary_max=item.get("salary_max") or item.get("max_salary"),
+                    employment_type=item.get("employment_type") or "",
+                    is_remote_board=True,
+                )
+                if job:
+                    jobs.append(job)
+        except Exception as e:
+            print(f"[RemoteFirstJobs '{q}'] error: {e}")
+    return jobs
+
+
+def fetch_themuse() -> list[dict]:
+    """Free public API filtered to Entry Level + Data & Analytics + Flexible/Remote."""
+    jobs = []
+    for page in range(0, 5):
+        try:
+            r = requests.get(
+                "https://www.themuse.com/api/public/jobs",
+                params={
+                    "category": "Data and Analytics",
+                    "level": "Entry Level",
+                    "location": "Flexible / Remote",
+                    "page": page,
+                },
+                timeout=20,
+            )
+            r.raise_for_status()
+            results = r.json().get("results", [])
+            if not results:
+                break
+            for item in results:
+                locs = [l.get("name", "") for l in (item.get("locations") or [])]
+                loc_str = ", ".join(x for x in locs if x) or "Remote"
+                company_name = (item.get("company") or {}).get("name", "")
+                apply_url = (item.get("refs") or {}).get("landing_page", "")
+                job = normalize_job(
+                    title=item.get("name", ""),
+                    company=company_name,
+                    location=loc_str,
+                    apply_url=apply_url,
+                    description=item.get("contents", ""),
+                    source_platform="The Muse",
+                    is_remote_board=True,
+                )
+                if job:
+                    jobs.append(job)
+        except Exception as e:
+            print(f"[The Muse p{page}] error: {e}")
+            break
+    return jobs
+
+
+def fetch_jobicy() -> list[dict]:
+    """Maxed-out Jobicy remote listings across data, analytics, and business tags."""
+    jobs = []
+    for tag in ("data", "analytics", "business"):
+        try:
+            r = requests.get(
+                f"https://jobicy.com/api/v2/remote-jobs?count=100&geo=usa&tag={tag}",
+                timeout=20,
+            )
+            r.raise_for_status()
+            for item in r.json().get("jobs", []):
+                job_types = item.get("jobType") or []
+                emp_str = " ".join(job_types) if isinstance(job_types, list) else str(job_types)
+                job = normalize_job(
+                    title=item.get("jobTitle", ""),
+                    company=item.get("companyName", ""),
+                    location=item.get("jobGeo") or "Remote (US)",
+                    apply_url=item.get("url", ""),
+                    description=item.get("jobDescription", ""),
+                    source_platform="Jobicy",
+                    salary_min=item.get("annualSalaryMin"),
+                    salary_max=item.get("annualSalaryMax"),
+                    employment_type=emp_str,
+                    is_remote_board=True,
+                )
+                if job:
+                    jobs.append(job)
+        except Exception as e:
+            print(f"[Jobicy:{tag}] error: {e}")
+    return jobs
+
+
+def fetch_remotive() -> list[dict]:
+    jobs = []
+    for params in ({"category": "data", "limit": 100}, {"search": "analyst", "limit": 100}):
+        try:
+            r = requests.get("https://remotive.com/api/remote-jobs", params=params, timeout=20)
+            r.raise_for_status()
+            for item in r.json().get("jobs", []):
+                job = normalize_job(
+                    title=item.get("title", ""),
+                    company=item.get("company_name", ""),
+                    location=item.get("candidate_required_location") or "Remote",
+                    apply_url=item.get("url", ""),
+                    description=item.get("description", ""),
+                    source_platform="Remotive",
+                    employment_type=item.get("job_type") or "",
+                    is_remote_board=True,
+                )
+                if job:
+                    jobs.append(job)
+        except Exception as e:
+            print(f"[Remotive] error: {e}")
+    return jobs
+
+
 def fetch_remoteok() -> list[dict]:
     jobs = []
     try:
         r = requests.get(
             "https://remoteok.com/api",
-            headers={"User-Agent": "AnalystLaunchpad/1.0"},
+            headers={"User-Agent": "AnalystLaunchpad/2.0"},
             timeout=20,
         )
         r.raise_for_status()
@@ -589,126 +821,12 @@ def fetch_remoteok() -> list[dict]:
                 source_platform="Remote OK",
                 salary_min=item.get("salary_min"),
                 salary_max=item.get("salary_max"),
-                workplace_type="remote",
+                is_remote_board=True,
             )
             if job:
                 jobs.append(job)
     except Exception as e:
         print(f"[Remote OK] error: {e}")
-    return jobs
-
-
-def fetch_jobicy() -> list[dict]:
-    jobs = []
-    for tag in ("data", "analytics", "business"):
-        try:
-            r = requests.get(
-                f"https://jobicy.com/api/v2/remote-jobs?count=50&tag={tag}",
-                timeout=20,
-            )
-            r.raise_for_status()
-            for item in r.json().get("jobs", []):
-                job_types = item.get("jobType") or []
-                emp_str = " ".join(job_types) if isinstance(job_types, list) else str(job_types)
-                job = normalize_job(
-                    title=item.get("jobTitle", ""),
-                    company=item.get("companyName", ""),
-                    location=item.get("jobGeo") or "Remote",
-                    apply_url=item.get("url", ""),
-                    description=item.get("jobDescription", ""),
-                    source_platform="Jobicy",
-                    salary_min=item.get("annualSalaryMin"),
-                    salary_max=item.get("annualSalaryMax"),
-                    employment_type=emp_str,
-                    workplace_type="remote",
-                )
-                if job:
-                    jobs.append(job)
-        except Exception as e:
-            print(f"[Jobicy:{tag}] error: {e}")
-    return jobs
-
-
-def fetch_remotive() -> list[dict]:
-    jobs = []
-    try:
-        r = requests.get(
-            "https://remotive.com/api/remote-jobs?category=data&limit=100",
-            timeout=20,
-        )
-        r.raise_for_status()
-        for item in r.json().get("jobs", []):
-            job = normalize_job(
-                title=item.get("title", ""),
-                company=item.get("company_name", ""),
-                location=item.get("candidate_required_location") or "Remote",
-                apply_url=item.get("url", ""),
-                description=item.get("description", ""),
-                source_platform="Remotive",
-                employment_type=item.get("job_type") or "",
-                workplace_type="remote",
-            )
-            if job:
-                jobs.append(job)
-    except Exception as e:
-        print(f"[Remotive] error: {e}")
-    return jobs
-
-
-def fetch_arbeitnow() -> list[dict]:
-    jobs = []
-    try:
-        r = requests.get("https://www.arbeitnow.com/api/job-board-api", timeout=20)
-        r.raise_for_status()
-        for item in r.json().get("data", []):
-            loc = "Remote" if item.get("remote") else (item.get("location") or "Remote")
-            job_types = item.get("job_types") or []
-            emp_str = " ".join(job_types) if isinstance(job_types, list) else str(job_types)
-            job = normalize_job(
-                title=item.get("title", ""),
-                company=item.get("company_name", ""),
-                location=loc,
-                apply_url=item.get("url", ""),
-                description=item.get("description", ""),
-                source_platform="Arbeitnow",
-                workplace_type="remote" if item.get("remote") else "",
-                employment_type=emp_str,
-            )
-            if job:
-                jobs.append(job)
-    except Exception as e:
-        print(f"[Arbeitnow] error: {e}")
-    return jobs
-
-
-def fetch_himalayas() -> list[dict]:
-    jobs = []
-    for offset in (0, 50):
-        try:
-            r = requests.get(
-                f"https://himalayas.app/jobs/api?limit=50&offset={offset}",
-                timeout=20,
-            )
-            r.raise_for_status()
-            for item in r.json().get("jobs", []):
-                loc_list = item.get("locationRestrictions") or []
-                loc = ", ".join(loc_list) if loc_list else "Remote"
-                job = normalize_job(
-                    title=item.get("title", ""),
-                    company=item.get("companyName", ""),
-                    location=loc,
-                    apply_url=item.get("applicationLink") or item.get("guid", ""),
-                    description=item.get("description", ""),
-                    source_platform="Himalayas",
-                    salary_min=item.get("minSalary"),
-                    salary_max=item.get("maxSalary"),
-                    employment_type=item.get("employmentType") or "",
-                    workplace_type="remote",
-                )
-                if job:
-                    jobs.append(job)
-        except Exception as e:
-            print(f"[Himalayas:offset={offset}] error: {e}")
     return jobs
 
 
@@ -738,174 +856,12 @@ def fetch_weworkremotely() -> list[dict]:
                 description=desc,
                 source_platform="We Work Remotely",
                 employment_type=job_type,
-                workplace_type="remote",
+                is_remote_board=True,
             )
             if job:
                 jobs.append(job)
     except Exception as e:
         print(f"[We Work Remotely] error: {e}")
-    return jobs
-
-
-def fetch_greenhouse() -> list[dict]:
-    jobs = []
-    for slug in GREENHOUSE_BOARDS:
-        try:
-            r = requests.get(
-                f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
-                timeout=15,
-            )
-            if r.status_code != 200:
-                continue
-            for item in r.json().get("jobs", []):
-                loc = (item.get("location") or {}).get("name") or ""
-                wp = ""
-                emp = ""
-                for m in item.get("metadata") or []:
-                    m_name = str(m.get("name") or "").lower()
-                    m_val = m.get("value")
-                    val_str = " ".join(str(v) for v in m_val) if isinstance(m_val, list) else str(m_val or "")
-                    if any(k in m_name for k in ("workplace", "work mode", "remote", "location type")):
-                        if HYBRID_ONSITE_LOC_RE.search(val_str):
-                            wp = "hybrid"
-                        elif "remote" in val_str.lower():
-                            wp = "remote"
-                    if any(k in m_name for k in ("employment", "job type", "commitment", "worker type")):
-                        emp = f"{emp} {val_str}".strip()
-
-                job = normalize_job(
-                    title=item.get("title", ""),
-                    company=slug.title(),
-                    location=loc,
-                    apply_url=item.get("absolute_url", ""),
-                    description=item.get("content", ""),
-                    source_platform="Greenhouse",
-                    workplace_type=wp,
-                    employment_type=emp,
-                )
-                if job:
-                    jobs.append(job)
-        except Exception as e:
-            print(f"[Greenhouse:{slug}] error: {e}")
-    return jobs
-
-
-def fetch_lever() -> list[dict]:
-    jobs = []
-    for slug in LEVER_BOARDS:
-        try:
-            r = requests.get(
-                f"https://api.lever.co/v0/postings/{slug}?mode=json",
-                timeout=15,
-            )
-            if r.status_code != 200:
-                continue
-            for item in r.json():
-                cats = item.get("categories") or {}
-                loc = cats.get("location") or ""
-                commitment = cats.get("commitment") or ""
-                wp = item.get("workplaceType") or ""
-
-                parts = [
-                    item.get("descriptionPlain") or item.get("description") or "",
-                    item.get("additionalPlain") or "",
-                    item.get("salaryDescriptionPlain") or "",
-                ]
-                for lst in item.get("lists") or []:
-                    parts.append(str(lst.get("text") or ""))
-                    parts.append(str(lst.get("content") or ""))
-                full_desc = NL.join(p for p in parts if p)
-
-                sal_range = item.get("salaryRange") or {}
-                sal_min = sal_range.get("min") if (sal_range.get("currency") in (None, "", "USD")) else None
-                sal_max = sal_range.get("max") if (sal_range.get("currency") in (None, "", "USD")) else None
-
-                job = normalize_job(
-                    title=item.get("text", ""),
-                    company=slug.title(),
-                    location=loc,
-                    apply_url=item.get("hostedUrl", ""),
-                    description=full_desc,
-                    source_platform="Lever",
-                    salary_min=sal_min,
-                    salary_max=sal_max,
-                    workplace_type=wp,
-                    employment_type=commitment,
-                )
-                if job:
-                    jobs.append(job)
-        except Exception as e:
-            print(f"[Lever:{slug}] error: {e}")
-    return jobs
-
-
-def fetch_ashby() -> list[dict]:
-    jobs = []
-    for slug in ASHBY_BOARDS:
-        try:
-            r = requests.get(
-                f"https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true",
-                timeout=15,
-            )
-            if r.status_code != 200:
-                continue
-            for item in r.json().get("jobs", []):
-                wp = (item.get("workplaceType") or "").strip()
-                emp = (item.get("employmentType") or "").strip()
-                loc = item.get("location") or ""
-
-                comp = item.get("compensation") or {}
-                comp_summary = comp.get("compensationTierSummary") or ""
-                raw_desc = item.get("descriptionHtml") or item.get("descriptionPlain") or ""
-                if comp_summary:
-                    raw_desc = raw_desc + NL + comp_summary
-
-                job = normalize_job(
-                    title=item.get("title", ""),
-                    company=slug.title(),
-                    location=loc,
-                    apply_url=item.get("jobUrl", ""),
-                    description=raw_desc,
-                    source_platform="Ashby",
-                    workplace_type=wp,
-                    employment_type=emp,
-                )
-                if job:
-                    jobs.append(job)
-        except Exception as e:
-            print(f"[Ashby:{slug}] error: {e}")
-    return jobs
-
-
-def fetch_workable() -> list[dict]:
-    jobs = []
-    for slug in WORKABLE_BOARDS:
-        try:
-            r = requests.get(
-                f"https://apply.workable.com/api/v1/widget/accounts/{slug}",
-                timeout=15,
-            )
-            if r.status_code != 200:
-                continue
-            for item in r.json().get("jobs", []):
-                country = item.get("country") or ""
-                city = item.get("city") or ""
-                wp = "remote" if item.get("telecommuting") else ""
-                loc = f"Remote ({city}, {country})".replace("(, )", "").strip() if wp else f"{city}, {country}".strip(", ")
-                job = normalize_job(
-                    title=item.get("title", ""),
-                    company=slug.title(),
-                    location=loc,
-                    apply_url=item.get("url", ""),
-                    description=item.get("description", ""),
-                    source_platform="Workable",
-                    workplace_type=wp,
-                    employment_type=item.get("employment_type") or "",
-                )
-                if job:
-                    jobs.append(job)
-        except Exception as e:
-            print(f"[Workable:{slug}] error: {e}")
     return jobs
 
 
@@ -921,6 +877,7 @@ def fetch_adzuna() -> list[dict]:
         "data specialist remote",
         "operations analyst remote",
         "fraud compliance analyst remote",
+        "SQL analyst remote",
     ]
     for what in queries:
         for page in (1, 2):
@@ -933,6 +890,7 @@ def fetch_adzuna() -> list[dict]:
                         "what": what,
                         "full_time": 1,
                         "permanent": 1,
+                        "salary_min": MIN_SALARY,
                         "results_per_page": 30,
                     },
                     timeout=20,
@@ -961,6 +919,64 @@ def fetch_adzuna() -> list[dict]:
     return jobs
 
 
+def fetch_jsearch() -> list[dict]:
+    if not RAPIDAPI_KEY:
+        return []
+    jobs = []
+    hour_utc = datetime.datetime.now(datetime.timezone.utc).hour
+    date_posted = "today" if hour_utc < 6 else "week"
+    queries = [
+        "entry level data analyst remote",
+        "junior data analyst remote",
+        "associate data analyst remote",
+        "SQL reporting analyst remote",
+        "fraud compliance analyst remote",
+        "data specialist remote",
+        "operations reporting analyst remote",
+    ]
+    headers = {
+        "X-RapidAPI-Key": RAPIDAPI_KEY,
+        "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
+    }
+    for q in queries:
+        try:
+            r = requests.get(
+                "https://jsearch.p.rapidapi.com/search",
+                headers=headers,
+                params={
+                    "query": q,
+                    "country": "us",
+                    "page": "1",
+                    "num_pages": "2",
+                    "date_posted": date_posted,
+                    "remote_jobs_only": "true",
+                    "employment_types": "FULLTIME",
+                },
+                timeout=20,
+            )
+            r.raise_for_status()
+            for item in r.json().get("data", []):
+                if not item.get("job_is_remote"):
+                    continue
+                job = normalize_job(
+                    title=item.get("job_title", ""),
+                    company=item.get("employer_name", ""),
+                    location="Remote (US)",
+                    apply_url=item.get("job_apply_link", ""),
+                    description=item.get("job_description", ""),
+                    source_platform="JSearch",
+                    salary_min=item.get("job_min_salary"),
+                    salary_max=item.get("job_max_salary"),
+                    workplace_type="remote",
+                    employment_type=item.get("job_employment_type") or "FULLTIME",
+                )
+                if job:
+                    jobs.append(job)
+        except Exception as e:
+            print(f"[JSearch '{q}'] error: {e}")
+    return jobs
+
+
 def fetch_usajobs() -> list[dict]:
     if not (USAJOBS_API_KEY and USAJOBS_EMAIL):
         return []
@@ -978,6 +994,7 @@ def fetch_usajobs() -> list[dict]:
                     "Keyword": kw,
                     "RemoteIndicator": "True",
                     "PositionScheduleTypeCode": "1",
+                    "RemunerationMinimumAmount": str(MIN_SALARY),
                     "ResultsPerPage": 25,
                 },
                 timeout=20,
@@ -1008,62 +1025,6 @@ def fetch_usajobs() -> list[dict]:
     return jobs
 
 
-def fetch_jsearch() -> list[dict]:
-    if not RAPIDAPI_KEY:
-        return []
-    jobs = []
-    hour_utc = datetime.datetime.now(datetime.timezone.utc).hour
-    date_posted = "today" if hour_utc < 6 else "week"
-    queries = [
-        "entry level data analyst remote",
-        "junior data analyst remote",
-        "associate data analyst remote",
-        "SQL reporting analyst remote",
-        "fraud compliance analyst remote",
-        "data specialist remote",
-    ]
-    headers = {
-        "X-RapidAPI-Key": RAPIDAPI_KEY,
-        "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
-    }
-    for q in queries:
-        try:
-            r = requests.get(
-                "https://jsearch.p.rapidapi.com/search",
-                headers=headers,
-                params={
-                    "query": q,
-                    "country": "us",
-                    "page": "1",
-                    "num_pages": "2",
-                    "date_posted": date_posted,
-                    "remote_jobs_only": "true",
-                    "employment_types": "FULLTIME",
-                },
-                timeout=20,
-            )
-            r.raise_for_status()
-            for item in r.json().get("data", []):
-                emp_type = item.get("job_employment_type") or ""
-                job = normalize_job(
-                    title=item.get("job_title", ""),
-                    company=item.get("employer_name", ""),
-                    location="Remote (US)" if item.get("job_is_remote") else (item.get("job_city") or "Remote"),
-                    apply_url=item.get("job_apply_link", ""),
-                    description=item.get("job_description", ""),
-                    source_platform="JSearch",
-                    salary_min=item.get("job_min_salary"),
-                    salary_max=item.get("job_max_salary"),
-                    workplace_type="remote" if item.get("job_is_remote") else "",
-                    employment_type=emp_type,
-                )
-                if job:
-                    jobs.append(job)
-        except Exception as e:
-            print(f"[JSearch '{q}'] error: {e}")
-    return jobs
-
-
 def expire_stale_jobs():
     """Marks unswiped ('new') jobs older than 21 days as 'expired'."""
     cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=21)).isoformat()
@@ -1079,19 +1040,16 @@ def main():
 
     all_jobs: list[dict] = []
     for fetcher in (
-        fetch_remoteok,
+        fetch_himalayas_search,
+        fetch_remotefirstjobs,
+        fetch_themuse,
         fetch_jobicy,
         fetch_remotive,
-        fetch_arbeitnow,
-        fetch_himalayas,
+        fetch_remoteok,
         fetch_weworkremotely,
-        fetch_greenhouse,
-        fetch_lever,
-        fetch_ashby,
-        fetch_workable,
         fetch_adzuna,
-        fetch_usajobs,
         fetch_jsearch,
+        fetch_usajobs,
     ):
         found = fetcher()
         print(f"{fetcher.__name__}: {len(found)} matched")
@@ -1110,7 +1068,9 @@ def main():
         return
 
     try:
-        supabase.table("jobs").upsert(payload, on_conflict="dedup_key", ignore_duplicates=True).execute()
+        for i in range(0, len(payload), 100):
+            batch = payload[i : i + 100]
+            supabase.table("jobs").upsert(batch, on_conflict="dedup_key", ignore_duplicates=True).execute()
         print("Supabase upsert complete.")
     except Exception as e:
         print(f"Supabase upsert error: {e}")
